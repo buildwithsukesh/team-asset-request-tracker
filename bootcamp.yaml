@@ -1,0 +1,16 @@
+# How the Day 10 grader runs your project. Change the values so they match your repository.
+# Keep it up to date: if the grader cannot find your services, the stack counts as not booting.
+schema_version: 1
+
+# The names of your API and front-end services in docker-compose.yml, and the port each one
+# listens on inside its container.
+api: {service: api, port: 8000}
+web: {service: web, port: 8080}
+
+# Where your own tests are, from the repository root. The grader runs them with pytest (backend)
+# and Vitest or Jest (front end); the command is for you and your own CI.
+# Tests run without a network and without a database server: use SQLite or fakes.
+# Remove a line if you have no tests of that kind.
+tests:
+  backend: {directory: backend, command: python -m pytest}
+  frontend: {directory: frontend, command: npm test}
