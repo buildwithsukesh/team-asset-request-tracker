@@ -17,3 +17,15 @@ export interface TrackerRecord {
     readonly created_at: string;
     readonly updated_at: string;
 }
+
+export type StatusFilter = Status | "all";
+
+export type CategoryFilter = Category | "all";
+
+export type SortOption =
+    "title_asc" |
+    "title_desc" |
+    "created_asc" |
+    "created_desc" |
+    "updated_asc" |
+    "updated_desc";
