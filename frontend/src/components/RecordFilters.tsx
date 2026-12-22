@@ -7,11 +7,8 @@ import type {
 function isStatusFilter(value: string): value is StatusFilter {
     return (
         value === "all" ||
-        value === "new" ||
-        value === "in_review" ||
-        value === "approved" ||
-        value === "fulfilled" ||
-        value === "rejected"
+        value === "new" || value === "in_review" || value === "approved" ||
+        value === "fulfilled" || value === "rejected"
     );
 }
 
@@ -27,12 +24,12 @@ function isCategoryFilter(value: string): value is CategoryFilter {
 
 function isSortOption(value: string): value is SortOption {
     return (
-        value === "title_asc" ||
-        value === "title_desc" ||
-        value === "created_asc" ||
-        value === "created_desc" ||
-        value === "updated_asc" ||
-        value === "updated_desc"
+        value === "id" ||
+        value === "-id" ||
+        value === "created_at" ||
+        value === "-created_at" ||
+        value === "title" ||
+        value === "-title"
     );
 }
 
@@ -124,12 +121,12 @@ function RecordFilters({
                         }
                     }}
                 >
-                    <option value="title_asc">Title A-Z</option>
-                    <option value="title_desc">Title Z-A</option>
-                    <option value="created_asc">Oldest created</option>
-                    <option value="created_desc">Newest created</option>
-                    <option value="updated_asc">Oldest updated</option>
-                    <option value="updated_desc">Newest updated</option>
+                    <option value="-id">Newest records</option>
+                    <option value="id">Oldest records</option>
+                    <option value="created_at">Oldest created</option>
+                    <option value="-created_at">Newest created</option>
+                    <option value="title">Title A-Z</option>
+                    <option value="-title">Title Z-A</option>
                 </select>
             </div>
         </section>

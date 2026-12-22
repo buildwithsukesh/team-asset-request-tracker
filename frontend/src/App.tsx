@@ -51,7 +51,7 @@ function App() {
     const [search, setSearch] = useState("");
     const [status, setStatus] = useState<StatusFilter>("all");
     const [category, setCategory] = useState<CategoryFilter>("all");
-    const [sort, setSort] = useState<SortOption>("updated_desc");
+    const [sort, setSort] = useState<SortOption>("-id");
     const [page, setPage] = useState(1);
     const pageSize = 10;
 
@@ -72,8 +72,8 @@ function App() {
                     status,
                     category,
                     sort,
-                    page,
-                    pageSize
+                    limit: pageSize,
+                    offset: (page - 1) * pageSize
                 });
 
                 if (!ignore) {

@@ -119,7 +119,7 @@ function RecordForm({
                 setErrors(error.fieldErrors);
                 setSubmitError("");
             } else {
-                setSubmitError("Could not save the record. Please try again.");
+                setSubmitError("Could not save the record.");
             }
 
         } finally {

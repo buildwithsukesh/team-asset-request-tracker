@@ -10,25 +10,72 @@ import type {
     RecordQuery,
     RecordListResponse,
     RecordInput,
+    FormErrors,
     Status
 } from "../types/record";
 
 import { validateRecordForm } from "../utils/validation";
 
+interface ApiErrorDetail {
+    field: string;
+    issue: string;
+}
+
+function errorResponse(
+    status: number,
+    code: string,
+    message: string,
+    details: ApiErrorDetail[] = []
+): Response {
+    return Response.json(
+        { error: { code, message, details } },
+        { status }
+    );
+}
+
+function validationErrorResponse(errors: FormErrors): Response {
+    const details: ApiErrorDetail[] = [];
+
+    for (const field of ["title", "description", "owner", "category"] as const) {
+        const message = errors[field];
+
+        if (message) {
+            const issue = message.includes("required")
+                ? "required"
+                : message.includes("at least")
+                    ? "too_short"
+                    : message.includes("must not exceed")
+                        ? "too_long"
+                        : "invalid_value";
+            details.push({ field, issue });
+        }
+    }
+
+    return errorResponse(
+        422,
+        "validation_error",
+        "Request validation failed.",
+        details
+    );
+}
+
 function mockSaveErrorResponse(): Response | null {
     const errorMode = import.meta.env.VITE_MOCK_SAVE_ERROR;
 
     if (errorMode === "422") {
-        return Response.json(
-            { errors: { title: "Mock 422 save failure." } },
-            { status: 422 }
+        return errorResponse(
+            422,
+            "validation_error",
+            "Request validation failed.",
+            [{ field: "title", issue: "too_short" }]
         );
     }
 
     if (errorMode === "500") {
-        return Response.json(
-            { message: "Mock 500 save failure." },
-            { status: 500 }
+        return errorResponse(
+            500,
+            "internal_error",
+            "Mock 500 save failure."
         );
     }
 
@@ -44,9 +91,10 @@ export function listRecords(
 
     const filtered = database.filter(record => {
 
-        const matchesSearch = record.title
-            .toLowerCase()
-            .includes(query.q.trim().toLowerCase());
+        const searchTerm = query.q.trim().toLowerCase();
+        const matchesSearch =
+            record.title.toLowerCase().includes(searchTerm) ||
+            record.description.toLowerCase().includes(searchTerm);
 
         const matchesStatus =
             query.status === "all" ||
@@ -65,38 +113,34 @@ export function listRecords(
 
         switch (query.sort) {
 
-            case "title_asc":
+            case "id":
+                return first.id - second.id;
+
+            case "-id":
+                return second.id - first.id;
+
+            case "title":
                 return first.title.localeCompare(second.title);
 
-            case "title_desc":
+            case "-title":
                 return second.title.localeCompare(first.title);
 
-            case "created_asc":
+            case "created_at":
                 return Date.parse(first.created_at) -
                     Date.parse(second.created_at);
 
-            case "created_desc":
+            case "-created_at":
                 return Date.parse(second.created_at) -
                     Date.parse(first.created_at);
-
-            case "updated_asc":
-                return Date.parse(first.updated_at) -
-                    Date.parse(second.updated_at);
-
-            case "updated_desc":
-                return Date.parse(second.updated_at) -
-                    Date.parse(first.updated_at);
         }
     });
 
     const total = sorted.length;
 
-    const start = (query.page - 1) * query.pageSize;
-
-    const end = start + query.pageSize;
+    const end = query.offset + query.limit;
 
     return {
-        records: sorted.slice(start, end)
+        records: sorted.slice(query.offset, end)
             .map(record => ({ ...record })),
         total
     };
@@ -123,8 +167,7 @@ function isRecordInput(
         "title" in value &&
         typeof value.title === "string" &&
 
-        "description" in value &&
-        typeof value.description === "string" &&
+        (!("description" in value) || typeof value.description === "string") &&
 
         "owner" in value &&
         typeof value.owner === "string" &&
@@ -177,10 +220,7 @@ export async function mockFetch(
         `${base.pathname.replace(/\/$/, "")}/records`;
 
     if (request.origin !== base.origin) {
-        return Response.json(
-            { message: "Not found" },
-            { status: 404 }
-        );
+        return errorResponse(404, "not_found", "Path not found.");
     }
 
 
@@ -202,13 +242,13 @@ export async function mockFetch(
             params.get("category") ?? "all";
 
         const sort =
-            params.get("sort") ?? "updated_desc";
+            params.get("sort") ?? "-id";
 
-        const page =
-            Number(params.get("page") ?? "1");
+        const limit =
+            Number(params.get("limit") ?? "20");
 
-        const pageSize =
-            Number(params.get("pageSize") ?? "10");
+        const offset =
+            Number(params.get("offset") ?? "0");
 
         if (
             status !== "all" &&
@@ -218,10 +258,7 @@ export async function mockFetch(
             status !== "fulfilled" &&
             status !== "rejected"
         ) {
-            return Response.json(
-                { message: "Invalid status" },
-                { status: 422 }
-            );
+            return errorResponse(422, "validation_error", "Invalid status.");
         }
 
         if (
@@ -231,36 +268,28 @@ export async function mockFetch(
             category !== "access" &&
             category !== "other"
         ) {
-            return Response.json(
-                { message: "Invalid category" },
-                { status: 422 }
-            );
+            return errorResponse(422, "validation_error", "Invalid category.");
         }
 
         if (
-            sort !== "title_asc" &&
-            sort !== "title_desc" &&
-            sort !== "created_asc" &&
-            sort !== "created_desc" &&
-            sort !== "updated_asc" &&
-            sort !== "updated_desc"
+            sort !== "id" &&
+            sort !== "-id" &&
+            sort !== "created_at" &&
+            sort !== "-created_at" &&
+            sort !== "title" &&
+            sort !== "-title"
         ) {
-            return Response.json(
-                { message: "Invalid sort" },
-                { status: 422 }
-            );
+            return errorResponse(422, "validation_error", "Invalid sort.");
         }
 
         if (
-            !Number.isInteger(page) ||
-            page < 1 ||
-            !Number.isInteger(pageSize) ||
-            pageSize < 1
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > 100 ||
+            !Number.isInteger(offset) ||
+            offset < 0
         ) {
-            return Response.json(
-                { message: "Invalid pagination" },
-                { status: 422 }
-            );
+            return errorResponse(422, "validation_error", "Invalid pagination.");
         }
 
         const result = listRecords({
@@ -268,11 +297,16 @@ export async function mockFetch(
             status,
             category,
             sort,
-            page,
-            pageSize
+            limit,
+            offset
         });
 
-        return Response.json(result, {
+        return Response.json({
+            items: result.records,
+            total: result.total,
+            limit,
+            offset
+        }, {
             status: 200
         });
     }
@@ -292,10 +326,7 @@ export async function mockFetch(
                 String(options.body ?? "")
             );
         } catch {
-            return Response.json(
-                { message: "Invalid JSON" },
-                { status: 422 }
-            );
+            return errorResponse(400, "invalid_json", "Request body is not valid JSON.");
         }
 
         if (
@@ -305,19 +336,18 @@ export async function mockFetch(
                     .includes(key)
             )
         ) {
-            return Response.json(
-                { message: "Invalid record data" },
-                { status: 422 }
-            );
+            return errorResponse(422, "validation_error", "Invalid record data.");
         }
 
-        const errors = validateRecordForm(body);
+        const errors = validateRecordForm({
+            title: body.title,
+            description: body.description ?? "",
+            owner: body.owner,
+            category: body.category
+        });
 
         if (Object.keys(errors).length > 0) {
-            return Response.json(
-                { errors },
-                { status: 422 }
-            );
+            return validationErrorResponse(errors);
         }
 
         const mockError = mockSaveErrorResponse();
@@ -328,7 +358,7 @@ export async function mockFetch(
 
         const newRecord = insertRecord({
             title: body.title.trim(),
-            description: body.description.trim(),
+            description: body.description?.trim() ?? "",
             owner: body.owner.trim(),
             category: body.category
         });
@@ -341,38 +371,32 @@ export async function mockFetch(
     const movePathPrefix = `${recordsPath}/`;
 
     if (
-        method === "POST" &&
         request.pathname.startsWith(movePathPrefix) &&
-        request.pathname.endsWith("/move")
+        request.pathname.endsWith("/transition")
     ) {
+        if (method !== "POST") {
+            return errorResponse(405, "method_not_allowed", "Method not allowed.");
+        }
+
         const idText = request.pathname.slice(
             movePathPrefix.length,
-            -"/move".length
+            -"/transition".length
         );
 
         if (!/^[1-9]\d*$/.test(idText)) {
-            return Response.json(
-                { message: "Invalid record ID" },
-                { status: 422 }
-            );
+            return errorResponse(422, "validation_error", "Invalid record ID.");
         }
 
         const id = Number(idText);
 
         if (!Number.isSafeInteger(id)) {
-            return Response.json(
-                { message: "Invalid record ID" },
-                { status: 422 }
-            );
+            return errorResponse(422, "validation_error", "Invalid record ID.");
         }
 
         const record = getRecordById(id);
 
         if (!record) {
-            return Response.json(
-                { message: "Record not found" },
-                { status: 404 }
-            );
+            return errorResponse(404, "not_found", "Record not found.");
         }
 
         let body: unknown;
@@ -380,10 +404,7 @@ export async function mockFetch(
         try {
             body = JSON.parse(String(options.body ?? ""));
         } catch {
-            return Response.json(
-                { message: "Invalid JSON" },
-                { status: 422 }
-            );
+            return errorResponse(400, "invalid_json", "Request body is not valid JSON.");
         }
 
         if (
@@ -394,9 +415,11 @@ export async function mockFetch(
             Object.keys(body).length !== 1 ||
             !isStatus(body.status)
         ) {
-            return Response.json(
-                { message: "Invalid status request" },
-                { status: 422 }
+            return errorResponse(
+                422,
+                "validation_error",
+                "Invalid status request.",
+                [{ field: "status", issue: "Status is not valid." }]
             );
         }
 
@@ -414,9 +437,11 @@ export async function mockFetch(
                 return externalMove;
             }
 
-            return Response.json(
-                { message: "That change is no longer allowed." },
-                { status: 409 }
+            return errorResponse(
+                409,
+                "illegal_transition",
+                "That change is no longer allowed.",
+                [{ field: "status", issue: "That change is no longer allowed." }]
             );
         }
 
@@ -437,28 +462,19 @@ export async function mockFetch(
         );
 
         if (!/^[1-9]\d*$/.test(idText)) {
-            return Response.json(
-                { message: "Not found" },
-                { status: 404 }
-            );
+            return errorResponse(422, "validation_error", "Invalid record ID.");
         }
 
         const id = Number(idText);
 
         if (!Number.isSafeInteger(id)) {
-            return Response.json(
-                { message: "Not found" },
-                { status: 404 }
-            );
+            return errorResponse(422, "validation_error", "Invalid record ID.");
         }
 
         const record = getRecordById(id);
 
         if (!record) {
-            return Response.json(
-                { message: "Record not found" },
-                { status: 404 }
-            );
+            return errorResponse(404, "not_found", "Record not found.");
         }
 
 
@@ -482,10 +498,7 @@ export async function mockFetch(
                     String(options.body ?? "")
                 );
             } catch {
-                return Response.json(
-                    { message: "Invalid JSON" },
-                    { status: 422 }
-                );
+                return errorResponse(400, "invalid_json", "Request body is not valid JSON.");
             }
 
             if (
@@ -493,10 +506,7 @@ export async function mockFetch(
                 body === null ||
                 Array.isArray(body)
             ) {
-                return Response.json(
-                    { message: "Invalid record data" },
-                    { status: 422 }
-                );
+                return errorResponse(422, "validation_error", "Invalid record data.");
             }
 
             const allowedFields = [
@@ -511,10 +521,11 @@ export async function mockFetch(
                     key => !allowedFields.includes(key)
                 )
             ) {
-                return Response.json(
-                    { message: "Invalid field" },
-                    { status: 422 }
-                );
+                return errorResponse(422, "validation_error", "Invalid field.");
+            }
+
+            if (Object.keys(body).length === 0) {
+                return errorResponse(422, "validation_error", "Patch must include at least one field.");
             }
 
             const merged = {
@@ -526,19 +537,13 @@ export async function mockFetch(
             };
 
             if (!isRecordInput(merged)) {
-                return Response.json(
-                    { message: "Invalid record data" },
-                    { status: 422 }
-                );
+                return errorResponse(422, "validation_error", "Invalid record data.");
             }
 
             const errors = validateRecordForm(merged);
 
             if (Object.keys(errors).length > 0) {
-                return Response.json(
-                    { errors },
-                    { status: 422 }
-                );
+                return validationErrorResponse(errors);
             }
 
             const mockError = mockSaveErrorResponse();
@@ -575,16 +580,10 @@ export async function mockFetch(
             });
         }
 
-        return Response.json(
-            { message: "Method not allowed" },
-            { status: 405 }
-        );
+        return errorResponse(405, "method_not_allowed", "Method not allowed.");
     }
 
-    return Response.json(
-        { message: "Not found" },
-        { status: 404 }
-    );
+    return errorResponse(404, "not_found", "Path not found.");
 }
 
 export function insertRecord(
@@ -601,6 +600,7 @@ export function insertRecord(
 
     const newRecord: TrackerRecord = {
         ...data,
+        description: data.description?.trim() ?? "",
         id: highestId + 1,
         status: "new",
         created_at: now,
@@ -648,16 +648,15 @@ function moveRecord(
     );
 
     if (!record) {
-        return Response.json(
-            { message: "Record not found" },
-            { status: 404 }
-        );
+        return errorResponse(404, "not_found", "Record not found.");
     }
 
     if (!canTransition(record.status, nextStatus)) {
-        return Response.json(
-            { message: "That change is no longer allowed." },
-            { status: 409 }
+        return errorResponse(
+            409,
+            "illegal_transition",
+            "That change is no longer allowed.",
+            [{ field: "status", issue: "That change is no longer allowed." }]
         );
     }
 

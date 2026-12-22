@@ -23,17 +23,17 @@ export type StatusFilter = Status | "all";
 export type CategoryFilter = Category | "all";
 
 export type SortOption =
-    "title_asc" |
-    "title_desc" |
-    "created_asc" |
-    "created_desc" |
-    "updated_asc" |
-    "updated_desc";
+    "id" |
+    "-id" |
+    "created_at" |
+    "-created_at" |
+    "title" |
+    "-title";
 
 
 export interface RecordInput {
     title: string;
-    description: string;
+    description?: string;
     owner: string;
     category: Category;
 }
@@ -58,8 +58,8 @@ export interface RecordQuery {
     status: StatusFilter;
     category: CategoryFilter;
     sort: SortOption;
-    page: number;
-    pageSize: number;
+    limit: number;
+    offset: number;
 }
 
 export interface RecordListResponse {
