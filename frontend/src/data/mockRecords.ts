@@ -2,7 +2,7 @@ import type { TrackerRecord } from "../types/record";
 
 export const mockRecords: TrackerRecord[] = [
     {
-        id: "record-001",
+        id: 1,
         title: "Laptop for design work",
         description: "A laptop for creating team product mockups.",
         owner: "Maya Chen",
@@ -12,7 +12,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-12-02T11:30:00Z",
     },
     {
-        id: "record-002",
+        id: 2,
         title: "Project planning software",
         description: "A license for planning the upcoming launch.",
         owner: "Omar Patel",
@@ -22,7 +22,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-12-05T13:15:00Z",
     },
     {
-        id: "record-003",
+        id: 3,
         title: "Office access card",
         description: "Building access for the new team member.",
         owner: "Lena Brooks",
@@ -32,7 +32,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-11-22T16:20:00Z",
     },
     {
-        id: "record-004",
+        id: 4,
         title: "Ergonomic desk accessory",
         description: "A wrist rest for the shared workstation.",
         owner: "Noah Kim",
@@ -42,7 +42,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-12-11T14:00:00Z",
     },
     {
-        id: "record-005",
+        id: 5,
         title: "Developer laptop replacement",
         description: "Replace a laptop with a failing battery for development work.",
         owner: "Priya Shah",
@@ -52,7 +52,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-10-03T08:20:00Z",
     },
     {
-        id: "record-006",
+        id: 6,
         title: "Code editor license",
         description: "Annual editor license for the mobile engineering team.",
         owner: "Ethan Cole",
@@ -62,7 +62,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-10-09T15:40:00Z",
     },
     {
-        id: "record-007",
+        id: 7,
         title: "Lab door access",
         description: "Grant scheduled access to the hardware testing lab.",
         owner: "Sofia Rivera",
@@ -72,7 +72,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-10-13T10:15:00Z",
     },
     {
-        id: "record-008",
+        id: 8,
         title: "Standing desk mat",
         description: "Anti-fatigue mat for the shared standing desk.",
         owner: "Daniel Wright",
@@ -82,7 +82,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-10-21T12:25:00Z",
     },
     {
-        id: "record-009",
+        id: 9,
         title: "Conference room webcam",
         description: "Wide-angle webcam for hybrid team meetings.",
         owner: "Aisha Khan",
@@ -92,7 +92,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-10-22T16:10:00Z",
     },
     {
-        id: "record-010",
+        id: 10,
         title: "Diagramming software access",
         description: "Team subscription for documenting service architecture.",
         owner: "Lucas Martin",
@@ -102,7 +102,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-10-29T13:35:00Z",
     },
     {
-        id: "record-011",
+        id: 11,
         title: "Temporary office badge",
         description: "Visitor badge for a contractor joining the design sprint.",
         owner: "Mei Tanaka",
@@ -112,7 +112,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-11-02T08:10:00Z",
     },
     {
-        id: "record-012",
+        id: 12,
         title: "Monitor arm",
         description: "Adjustable arm to improve the accessibility of a workstation.",
         owner: "Andre Lewis",
@@ -122,7 +122,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-11-08T09:50:00Z",
     },
     {
-        id: "record-013",
+        id: 13,
         title: "Portable test device",
         description: "Tablet for validating the responsive customer portal.",
         owner: "Grace Park",
@@ -132,7 +132,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-11-14T11:05:00Z",
     },
     {
-        id: "record-014",
+        id: 14,
         title: "Data visualization license",
         description: "License for preparing quarterly operations dashboards.",
         owner: "Mateo Silva",
@@ -142,7 +142,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-11-17T14:45:00Z",
     },
     {
-        id: "record-015",
+        id: 15,
         title: "Secure storage room access",
         description: "Add the support lead to the secure equipment room roster.",
         owner: "Chloe Bennett",
@@ -152,7 +152,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-11-24T16:30:00Z",
     },
     {
-        id: "record-016",
+        id: 16,
         title: "Noise-canceling headset",
         description: "Headset for focused work in the open office.",
         owner: "Isaac Morgan",
@@ -162,7 +162,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-11-27T13:25:00Z",
     },
     {
-        id: "record-017",
+        id: 17,
         title: "Docking station for analyst",
         description: "USB-C dock with dual display support for analytics work.",
         owner: "Fatima Ali",
@@ -172,7 +172,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-12-04T10:20:00Z",
     },
     {
-        id: "record-018",
+        id: 18,
         title: "Password manager seats",
         description: "Additional team seats for the security operations group.",
         owner: "Oliver James",
@@ -182,7 +182,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-12-07T16:00:00Z",
     },
     {
-        id: "record-019",
+        id: 19,
         title: "After-hours building access",
         description: "Enable evening access during the scheduled migration.",
         owner: "Nina Patel",
@@ -192,7 +192,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-12-14T12:00:00Z",
     },
     {
-        id: "record-020",
+        id: 20,
         title: "Whiteboard for project room",
         description: "Mobile whiteboard for planning sessions in the project room.",
         owner: "Jack Turner",
@@ -202,7 +202,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-12-18T09:15:00Z",
     },
     {
-        id: "record-021",
+        id: 21,
         title: "Memory upgrade kit",
         description: "Memory kit to improve the build performance of a workstation.",
         owner: "Amara Okafor",
@@ -212,7 +212,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-09-10T14:05:00Z",
     },
     {
-        id: "record-022",
+        id: 22,
         title: "Accessibility testing tool",
         description: "Software license for checking accessibility in web releases.",
         owner: "Theo Nguyen",
@@ -222,7 +222,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-09-13T08:55:00Z",
     },
     {
-        id: "record-023",
+        id: 23,
         title: "Production dashboard access",
         description: "Read-only dashboard access for the incident response rotation.",
         owner: "Zara Wilson",
@@ -232,7 +232,7 @@ export const mockRecords: TrackerRecord[] = [
         updated_at: "2026-09-23T17:10:00Z",
     },
     {
-        id: "record-024",
+        id: 24,
         title: "Ergonomic keyboard",
         description: "Split keyboard for the shared accessibility workstation.",
         owner: "Ben Foster",

@@ -1,115 +1,248 @@
-
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import Header from "./components/Header";
-import RecordTable from "./components/RecordTable";
-import RecordDetail from "./components/RecordDetail";
-import RecordForm from "./components/RecordForm";
-import RecordFilters from "./components/RecordFilters";
 import Pagination from "./components/Pagination";
+import RecordDetail from "./components/RecordDetail";
+import RecordFilters from "./components/RecordFilters";
+import RecordForm from "./components/RecordForm";
+import RecordTable from "./components/RecordTable";
 
-import { mockRecords } from "./data/mockRecords";
+import {
+    getRecords,
+    getRecord,
+    createRecord,
+    updateRecord,
+    moveRecord
+} from "./services/recordsApi";
+import { ApiError } from "./services/apiError";
 
 import type {
-    TrackerRecord,
-    StatusFilter,
     CategoryFilter,
-    SortOption
+    RecordInput,
+    SortOption,
+    StatusFilter,
+    TrackerRecord,
+    Status
+
 } from "./types/record";
 
-type View = "list" | "create" | "detail";
+import "./App.css";
+
+type View = "list" | "create" | "detail" | "edit";
 
 function App() {
-
-    const [view, setView] =
-        useState<View>("list");
-
+    const [message, setMessage] = useState("");
+    const [view, setView] = useState<View>("list");
     const [selectedRecord, setSelectedRecord] =
         useState<TrackerRecord | null>(null);
 
+    const [detailLoading, setDetailLoading] =
+        useState(false);
+
+    const [detailError, setDetailError] =
+        useState(""); const [records, setRecords] = useState<TrackerRecord[]>([]);
+    const [workflowError, setWorkflowError] = useState("");
+    const [updatingStatus, setUpdatingStatus] = useState(false);
+    const moveRequestInProgress = useRef(false);
+    const [total, setTotal] = useState(0);
+    const [revision, setRevision] = useState(0);
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState("");
     const [search, setSearch] = useState("");
-
-    const [status, setStatus] =
-        useState<StatusFilter>("all");
-
-    const [category, setCategory] =
-        useState<CategoryFilter>("all");
-
-    const [sort, setSort] =
-        useState<SortOption>("updated_desc");
-
+    const [status, setStatus] = useState<StatusFilter>("all");
+    const [category, setCategory] = useState<CategoryFilter>("all");
+    const [sort, setSort] = useState<SortOption>("updated_desc");
     const [page, setPage] = useState(1);
-
     const pageSize = 10;
 
-    function handleNewRecord() {
-        setView("create");
+    useEffect(() => {
+        let ignore = false;
+
+        if (view !== "list") {
+            return;
+        }
+
+        async function loadRecords() {
+            setLoading(true);
+            setLoadError("");
+
+            try {
+                const result = await getRecords({
+                    q: search,
+                    status,
+                    category,
+                    sort,
+                    page,
+                    pageSize
+                });
+
+                if (!ignore) {
+                    setRecords(result.records);
+                    setTotal(result.total);
+                }
+            } catch {
+                if (!ignore) {
+                    setLoadError("Could not load records.");
+                }
+            } finally {
+                if (!ignore) {
+                    setLoading(false);
+                }
+            }
+        }
+
+        void loadRecords();
+
+        return () => {
+            ignore = true;
+        };
+    }, [search, status, category, sort, page, pageSize, view, revision]);
+
+    async function handleMove(nextStatus: Status): Promise<void> {
+        if (moveRequestInProgress.current || !selectedRecord) {
+            return;
+        }
+
+        moveRequestInProgress.current = true;
+        const recordId = selectedRecord.id;
+        setUpdatingStatus(true);
+        setWorkflowError("");
+        setMessage("");
+
+        try {
+            const updatedRecord = await moveRecord(recordId, nextStatus);
+            setSelectedRecord(updatedRecord);
+            setMessage("Status updated");
+            setRevision(previous => previous + 1);
+        } catch (error: unknown) {
+            if (error instanceof ApiError && error.status === 409) {
+                setWorkflowError("That change is no longer allowed.");
+
+                try {
+                    const latestRecord = await getRecord(recordId);
+                    setSelectedRecord(latestRecord);
+                } catch {
+                    setWorkflowError("That change is no longer allowed.");
+                }
+            } else {
+                setWorkflowError("Could not update status. Please try again.");
+            }
+        } finally {
+            moveRequestInProgress.current = false;
+            setUpdatingStatus(false);
+        }
     }
 
-    function handleSelectRecord(record: TrackerRecord) {
-        setSelectedRecord(record);
+    function handleNewRecord() {
+        setMessage("");
+        setWorkflowError("");
+        setView("create");
+    }
+    async function handleSelectRecord(
+        record: TrackerRecord
+    ) {
+
+        setMessage("");
+        setDetailError("");
+        setWorkflowError("");
+        setSelectedRecord(null);
+        setDetailLoading(true);
         setView("detail");
+
+        try {
+
+            const data = await getRecord(record.id);
+
+            setSelectedRecord(data);
+
+        } catch {
+
+            setDetailError(
+                "Could not load the record."
+            );
+
+        } finally {
+
+            setDetailLoading(false);
+        }
     }
 
     function handleBack() {
+
+        setMessage("");
         setSelectedRecord(null);
+        setDetailError("");
+        setWorkflowError("");
         setView("list");
     }
 
-    const filteredRecords = mockRecords.filter(record => {
-        const matchesSearch = record.title
-            .toLowerCase()
-            .includes(search.trim().toLowerCase());
+    async function handleCreate(
+        data: RecordInput
+    ): Promise<void> {
 
-        const matchesStatus =
-            status === "all" || record.status === status;
+        const newRecord = await createRecord(data);
 
-        const matchesCategory =
-            category === "all" ||
-            record.category === category;
+        setSelectedRecord(newRecord);
 
-        return matchesSearch &&
-               matchesStatus &&
-               matchesCategory;
-    });
+        setMessage("Record created");
 
-    const sortedRecords = [...filteredRecords].sort((a, b) => {
-        switch (sort) {
-            case "title_asc":
-                return a.title.localeCompare(b.title);
+        setPage(1);
 
-            case "title_desc":
-                return b.title.localeCompare(a.title);
+        setRevision(previous => previous + 1);
 
-            case "created_asc":
-                return Date.parse(a.created_at) -
-                       Date.parse(b.created_at);
+        setView("detail");
+    }
 
-            case "created_desc":
-                return Date.parse(b.created_at) -
-                       Date.parse(a.created_at);
+    async function handleUpdate(
+        data: RecordInput
+    ): Promise<void> {
 
-            case "updated_asc":
-                return Date.parse(a.updated_at) -
-                       Date.parse(b.updated_at);
-
-            case "updated_desc":
-                return Date.parse(b.updated_at) -
-                       Date.parse(a.updated_at);
+        if (!selectedRecord) {
+            return;
         }
-    });
 
-    const total = sortedRecords.length;
+        const changes: Partial<RecordInput> = {};
 
-    const startIndex = (page - 1) * pageSize;
+        if (data.title !== selectedRecord.title) {
+            changes.title = data.title;
+        }
 
-    const paginatedRecords = sortedRecords.slice(
-        startIndex,
-        page * pageSize
-    );
+        if (
+            data.description !==
+            selectedRecord.description
+        ) {
+            changes.description = data.description;
+        }
 
+        if (data.owner !== selectedRecord.owner) {
+            changes.owner = data.owner;
+        }
+
+        if (data.category !== selectedRecord.category) {
+            changes.category = data.category;
+        }
+
+        if (Object.keys(changes).length > 0) {
+
+            const updated = await updateRecord(
+                selectedRecord.id,
+                changes
+            );
+
+            setSelectedRecord(updated);
+        }
+
+        setMessage("Record updated");
+
+        setPage(1);
+
+        setRevision(previous => previous + 1);
+
+        setView("detail");
+    }
     return (
-        <main>
+        <main className="app-main">
+            {message && <p role="status">{message}</p>}
 
             {view === "list" && (
                 <>
@@ -121,6 +254,7 @@ function App() {
                     <button
                         type="button"
                         onClick={handleNewRecord}
+                        disabled={loading || Boolean(loadError)}
                     >
                         New record
                     </button>
@@ -130,64 +264,117 @@ function App() {
                         status={status}
                         category={category}
                         sort={sort}
-
                         onSearchChange={value => {
                             setSearch(value);
                             setPage(1);
                         }}
-
                         onStatusChange={value => {
                             setStatus(value);
                             setPage(1);
                         }}
-
                         onCategoryChange={value => {
                             setCategory(value);
                             setPage(1);
                         }}
-
                         onSortChange={value => {
                             setSort(value);
                             setPage(1);
                         }}
                     />
 
-                    {total === 0 && (
-                        <p>No records match your filters.</p>
+                    {loading && <p role="status">Loading records</p>}
+
+                    {loadError && <p role="alert">{loadError}</p>}
+
+                    {!loading && !loadError && (
+                        <>
+                            {total === 0 && (
+                                <p>No records match your filters.</p>
+                            )}
+
+                            <RecordTable
+                                records={records}
+                                onSelect={handleSelectRecord}
+                            />
+
+                            <Pagination
+                                page={page}
+                                pageSize={pageSize}
+                                total={total}
+                                onPrevious={() =>
+                                    setPage(previous => previous - 1)
+                                }
+                                onNext={() =>
+                                    setPage(previous => previous + 1)
+                                }
+                            />
+                        </>
                     )}
-
-                    <RecordTable
-                        records={paginatedRecords}
-                        onSelect={handleSelectRecord}
-                    />
-
-                    <Pagination
-                        page={page}
-                        pageSize={pageSize}
-                        total={total}
-
-                        onPrevious={() =>
-                            setPage(previous => previous - 1)
-                        }
-
-                        onNext={() =>
-                            setPage(previous => previous + 1)
-                        }
-                    />
                 </>
             )}
 
             {view === "create" && (
-                <RecordForm onCancel={handleBack} />
-            )}
-
-            {view === "detail" && selectedRecord && (
-                <RecordDetail
-                    record={selectedRecord}
-                    onBack={handleBack}
+                <RecordForm
+                    onSubmit={handleCreate}
+                    onCancel={handleBack}
                 />
             )}
 
+            {view === "detail" && (
+                <>
+                    {detailLoading && (
+                        <section>
+                            <h1>Record details</h1>
+                            <p role="status">
+                                Loading record
+                            </p>
+                        </section>
+                    )}
+
+                    {!detailLoading && detailError && (
+                        <section>
+                            <h1>Record details</h1>
+
+                            <p role="alert">
+                                {detailError}
+                            </p>
+
+                            <button
+                                type="button"
+                                onClick={handleBack}
+                            >
+                                Back to records
+                            </button>
+                        </section>
+                    )}
+
+                    {!detailLoading &&
+                        !detailError &&
+                        selectedRecord && (
+                            <RecordDetail
+                                record={selectedRecord}
+                                onBack={handleBack}
+                                onMove={handleMove}
+                                isUpdating={updatingStatus}
+                                workflowError={workflowError}
+                                onEdit={() => {
+                                    setMessage("");
+                                    setWorkflowError("");
+                                    setView("edit");
+                                }}
+                            />
+                        )}
+                </>
+            )}
+
+            {view === "edit" && selectedRecord && (
+                <RecordForm
+                    key={selectedRecord.id}
+                    record={selectedRecord}
+                    onSubmit={handleUpdate}
+                    onCancel={() => setView("detail")}
+                />
+            )}
         </main>
     );
 }

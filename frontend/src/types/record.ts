@@ -8,7 +8,7 @@ export type Status =
     | "rejected";
 
 export interface TrackerRecord {
-    readonly id: string;
+    readonly id: number; 
     title: string;
     description: string;
     owner: string;
@@ -29,3 +29,40 @@ export type SortOption =
     "created_desc" |
     "updated_asc" |
     "updated_desc";
+
+
+export interface RecordInput {
+    title: string;
+    description: string;
+    owner: string;
+    category: Category;
+}
+
+export interface RecordFormData {
+    title: string;
+    description: string;
+    owner: string;
+    category: Category | "";
+}
+
+export interface FormErrors {
+    title?: string;
+    description?: string;
+    owner?: string;
+    category ?: string;
+
+}
+
+export interface RecordQuery {
+    q: string;
+    status: StatusFilter;
+    category: CategoryFilter;
+    sort: SortOption;
+    page: number;
+    pageSize: number;
+}
+
+export interface RecordListResponse {
+    records: TrackerRecord[];
+    total: number;
+}
