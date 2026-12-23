@@ -27,7 +27,7 @@ Ran `npm run build` and `npm run lint` in `frontend`; both passed. Reviewed the 
 
 ## Error response contract
 
-The previous local mock used an `errors` object. `TRACKER_PRODUCT.md` now provides the applicable v1 proposal, so the client and mock use its standard `{ "error": { "code", "message", "details" } }` shape. The API client handles malformed or non-JSON error bodies by creating an `ApiError` with the HTTP status and a fallback message. The temporary `VITE_MOCK_SAVE_ERROR` option accepts `none`, `422`, or `500` and applies to POST and PATCH saves only.
+The previous local mock used an `errors` object. `TRACKER_PRODUCT.md` now provides the applicable v1 proposal, so the client and mock use its standard `{ "error": { "code", "message", "details" } }` shape. The API client handles malformed or non-JSON error bodies by creating an `ApiError` with the HTTP status and a fallback message. The deliberate `VITE_MOCK_SAVE_ERROR` and `VITE_MOCK_MOVE_CONFLICT` settings remain available for error-state testing and default to `none` and `false`.
 
 ## Day 3 Lesson 8.3 assistance
 
@@ -55,4 +55,12 @@ Compared the frontend to the local `TRACKER_PRODUCT.md` v1 proposal. Updated the
 
 Runtime checks through Vite SSR passed listing, paging totals and page boundaries, all six sorts, title/description search, status/category filters, empty results, individual GET, POST defaults/IDs/timestamps/trimming, PATCH behavior, malformed request JSON, empty PATCH validation, form validation cases, mock 422 and 500 save failures, simulated 409 latest-record retrieval, genuine invalid transitions, and all legal workflow transitions. `.env` mock failure flags were reset to `VITE_MOCK_SAVE_ERROR=none` and `VITE_MOCK_MOVE_CONFLICT=false`. `npm run build`, `npm run lint`, and `npx tsc -p tsconfig.app.json --strict --noEmit` passed. Vite emitted a sandbox WebSocket bind warning during SSR checks, but those scripts completed successfully.
 
-No browser automation package or browser executable was available. Interactive UI behavior (including visual viewport overflow at 360px/768px/1440px, focus movement, and actual duplicate clicks) is therefore not claimed as runtime tested; the relevant React markup and CSS were inspected. The root README and frontend README remain template-level documentation, and the repository has no `.nvmrc`; these are documentation/environment gaps, not changes made in this QA task.
+No browser automation package or browser executable was available for the earlier Day 3 QA. Interactive UI behavior (including visual viewport overflow at 360px/768px/1440px) was not claimed as runtime tested then; the relevant React markup and CSS were inspected. The root README and frontend README were template-level documentation at that point and are addressed in the Day 4 documentation below.
+
+## Day 4 Lessons 9-15 assistance
+
+Codex inspected the local Day 4 page/router work and product proposal before editing. The list, detail, and edit GET effects now receive an `AbortSignal`, abort on cleanup, and show a retryable error after five seconds. Search retains a separate 300 ms debounce and query changes cancel the prior request. `recordsApi.ts` forwards signals and throws `InvalidResponseError` for malformed successful JSON or invalid record/list data. A typed `LoadError` distinguishes invalid IDs, missing records, timeouts, and recoverable failures. Unknown routes render `NotFoundPage`; route changes focus `<main>`, and list results announce `aria-busy` while loading.
+
+The requested test stack was installed: Vitest, jsdom, React Testing Library, jest-dom, and user-event. Tests cover list query restoration, pagination, empty/error/retry states, debounce, cancellation/timeout, forms and duplicate submissions, API response validation, record detail workflow/conflict, edit retry/partial patch, not-found routes, history navigation, and route focus. The deliberate `VITE_MOCK_SAVE_ERROR` and `VITE_MOCK_MOVE_CONFLICT` switches were retained for error-state testing and reset to `none` and `false` after verification.
+
+Final verification passed: `npm run build`, `npm run lint`, `npm test` (58 tests across six files), and `npx tsc -p tsconfig.app.json --strict --noEmit`. The Day 4 review also set `strict: true` in the app and Vite config TypeScript projects. DOM tests use jsdom; they do not verify a real browser or screen reader. The product contract remains a local proposal and external backend compatibility is unverified.

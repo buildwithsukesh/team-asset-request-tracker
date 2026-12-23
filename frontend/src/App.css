@@ -9,6 +9,11 @@
   text-align: left;
 }
 
+.app-main:focus {
+  outline: 3px solid #6d28d9;
+  outline-offset: -3px;
+}
+
 .app-main > header h1,
 .record-form h1,
 .record-detail h1 {
@@ -205,6 +210,10 @@ select[aria-invalid="true"] {
 }
 
 @media (prefers-color-scheme: dark) {
+  .app-main:focus {
+    outline-color: #c084fc;
+  }
+
   button:focus-visible,
   input:focus-visible,
   select:focus-visible,

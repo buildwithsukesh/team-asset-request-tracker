@@ -1,6 +1,6 @@
 
 import { mockFetch } from "./mockApi";
-import { ApiError } from "./apiError";
+import { ApiError, InvalidResponseError } from "./apiError";
 
 import type {
     TrackerRecord,
@@ -59,6 +59,22 @@ interface ApiRecordListResponse {
     offset: number;
 }
 
+function isUtcTimestamp(value: unknown): value is string {
+    if (
+        typeof value !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value)
+    ) {
+        return false;
+    }
+
+    const milliseconds = Date.parse(value);
+
+    return (
+        Number.isFinite(milliseconds) &&
+        new Date(milliseconds).toISOString().slice(0, 19) === value.slice(0, 19)
+    );
+}
+
 function isTrackerRecord(
     value: unknown
 ): value is TrackerRecord {
@@ -70,7 +86,7 @@ function isTrackerRecord(
     return (
         "id" in value &&
         typeof value.id === "number" &&
-        Number.isInteger(value.id) &&
+        Number.isSafeInteger(value.id) &&
         value.id > 0 &&
 
         "title" in value &&
@@ -100,17 +116,16 @@ function isTrackerRecord(
         ) &&
 
         "created_at" in value &&
-        typeof value.created_at === "string" &&
-        Number.isFinite(Date.parse(value.created_at)) &&
+        isUtcTimestamp(value.created_at) &&
 
         "updated_at" in value &&
-        typeof value.updated_at === "string" &&
-        Number.isFinite(Date.parse(value.updated_at))
+        isUtcTimestamp(value.updated_at)
     );
 }
 
 function isApiRecordListResponse(
-    value: unknown
+    value: unknown,
+    expected: Pick<RecordQuery, "limit" | "offset">
 ): value is ApiRecordListResponse {
     if (
         typeof value !== "object" ||
@@ -119,27 +134,48 @@ function isApiRecordListResponse(
         !Array.isArray(value.items) ||
         !("total" in value) ||
         typeof value.total !== "number" ||
-        !Number.isInteger(value.total) ||
+        !Number.isSafeInteger(value.total) ||
+        value.total < 0 ||
         !("limit" in value) ||
         typeof value.limit !== "number" ||
-        !Number.isInteger(value.limit) ||
+        !Number.isSafeInteger(value.limit) ||
         value.limit < 1 ||
         value.limit > 100 ||
         !("offset" in value) ||
         typeof value.offset !== "number" ||
-        !Number.isInteger(value.offset) ||
-        value.offset < 0
+        !Number.isSafeInteger(value.offset) ||
+        value.offset < 0 ||
+        value.limit !== expected.limit ||
+        value.offset !== expected.offset
     ) {
         return false;
     }
 
     const items: unknown[] = value.items;
 
-    return value.total >= items.length && items.every(isTrackerRecord);
+    return (
+        items.length <= value.limit &&
+        (items.length === 0 || (
+            Number.isSafeInteger(value.offset + items.length) &&
+            value.offset + items.length <= value.total
+        )) &&
+        items.every(isTrackerRecord)
+    );
+}
+
+async function parseSuccessfulJson(response: Response): Promise<unknown> {
+    try {
+        return await response.json();
+    } catch {
+        throw new InvalidResponseError(
+            "The server returned malformed JSON. Please retry the request."
+        );
+    }
 }
 
 export async function getRecords(
-    query: RecordQuery
+    query: RecordQuery,
+    signal?: AbortSignal
 ): Promise<RecordListResponse> {
 
     if (typeof API_URL !== "string" || !API_URL) {
@@ -148,26 +184,34 @@ export async function getRecords(
 
     const params = new URLSearchParams({
         q: query.q,
-        status: query.status,
-        category: query.category,
         sort: query.sort,
         limit: String(query.limit),
         offset: String(query.offset)
     });
 
+    if (query.status !== "all") {
+        params.set("status", query.status);
+    }
+
+    if (query.category !== "all") {
+        params.set("category", query.category);
+    }
+
     const url =
         `${API_URL.replace(/\/$/, "")}/records?${params}`;
 
-    const response = await mockFetch(url);
+    const response = await mockFetch(url, { signal });
 
     if (!response.ok) {
         throw await parseApiError(response);
     }
 
-    const data: unknown = await response.json();
+    const data = await parseSuccessfulJson(response);
 
-    if (!isApiRecordListResponse(data)) {
-        throw new Error("Invalid API response");
+    if (!isApiRecordListResponse(data, query)) {
+        throw new InvalidResponseError(
+            "The server returned invalid record-list data. Please retry the request."
+        );
     }
 
     return {
@@ -272,21 +316,25 @@ async function requestRecord(
         throw await parseApiError(response);
     }
 
-    const data: unknown = await response.json();
+    const data = await parseSuccessfulJson(response);
 
     if (!isTrackerRecord(data)) {
-        throw new Error("Invalid API response");
+        throw new InvalidResponseError(
+            "The server returned invalid record data. Please retry the request."
+        );
     }
 
     return data;
 }
 
 export async function getRecord(
-    id: number
+    id: number,
+    signal?: AbortSignal
 ): Promise<TrackerRecord> {
 
     return requestRecord(
-        `/records/${id}`
+        `/records/${id}`,
+        { signal }
     );
 }
 

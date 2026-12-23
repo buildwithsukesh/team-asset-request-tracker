@@ -192,16 +192,68 @@ function isStatus(value: unknown): value is Status {
     );
 }
 
+function delay(
+    milliseconds: number,
+    signal?: AbortSignal | null
+): Promise<void> {
+
+    return new Promise<void>((resolve, reject) => {
+
+        if (signal?.aborted) {
+
+            reject(
+                new DOMException(
+                    "Request cancelled",
+                    "AbortError"
+                )
+            );
+
+            return;
+        }
+
+        const timer = setTimeout(() => {
+
+            signal?.removeEventListener(
+                "abort",
+                handleAbort
+            );
+
+            resolve();
+
+        }, milliseconds);
+
+        function handleAbort() {
+
+            clearTimeout(timer);
+
+            signal?.removeEventListener(
+                "abort",
+                handleAbort
+            );
+
+            reject(
+                new DOMException(
+                    "Request cancelled",
+                    "AbortError"
+                )
+            );
+        }
+
+        signal?.addEventListener(
+            "abort",
+            handleAbort,
+            { once: true }
+        );
+    });
+}
+
 export async function mockFetch(
     url: string,
     options: RequestInit = {}
 ): Promise<Response> {
 
-    // Simulate network delay
 
-    await new Promise<void>(resolve => {
-        setTimeout(resolve, 500);
-    });
+    await delay(500, options.signal);
 
     const base = new URL(
         import.meta.env.VITE_API_URL,
@@ -351,7 +403,6 @@ export async function mockFetch(
         }
 
         const mockError = mockSaveErrorResponse();
-
         if (mockError) {
             return mockError;
         }
@@ -461,6 +512,10 @@ export async function mockFetch(
             recordsPath.length + 1
         );
 
+        if (idText.includes("/")) {
+            return errorResponse(404, "not_found", "Path not found.");
+        }
+
         if (!/^[1-9]\d*$/.test(idText)) {
             return errorResponse(422, "validation_error", "Invalid record ID.");
         }
@@ -547,7 +602,6 @@ export async function mockFetch(
             }
 
             const mockError = mockSaveErrorResponse();
-
             if (mockError) {
                 return mockError;
             }
