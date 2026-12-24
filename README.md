@@ -134,3 +134,25 @@ Final backend quality checks passed with Python 3.12.10: strict mypy checked nin
 | jscpd 4.3.0 | Seven Python files, zero clone blocks, 0% duplication. |
 
 Known gaps: storage resets when the process restarts and is intentionally single-process; there is no database or authentication. `TRACKER_PRODUCT.md` is a local proposal, so compatibility with an independently deployed service is not confirmed. HTTP, schema, and in-memory checks were run; no real-browser or production deployment test is claimed.
+
+### Day 6 backend tests and quality checks
+
+From `backend/`, with the backend virtual environment active, run:
+
+```sh
+python -m pytest tests --collect-only -q
+python -m pytest tests -v
+python -m pytest tests --cov=app --cov-branch --cov-report=term-missing
+python -m pytest tests --cov=app --cov-branch --cov-report=html
+python -m ruff check app tests
+python -m ruff format --check app tests
+python -m mypy app tests
+python -m pip check
+pip-audit
+```
+
+The HTML coverage report is written to `backend/htmlcov/`. Coverage is descriptive; no official Day 6 threshold was found in the local repository. The current environment collected and passed all 76 tests. Coverage was 95.38% for statements (248 of 260) and 73.33% for branches (44 of 60); the combined report showed 91.25%.
+
+After the test-only quality corrections, all 76 tests passed. Statement coverage remained 95.38% (248/260), branch coverage remained 73.33% (44/60), and combined coverage remained 91.25%. Ruff lint, Ruff format check, strict mypy, and `pip check` passed. Fresh pip-audit 2.10.1 runs against both the active environment and `requirements.txt` reported no known vulnerabilities.
+
+Pytest emits a Starlette deprecation warning because the installed Starlette 1.11.2 `TestClient` uses HTTPX 0.29.0; the warning recommends `httpx2`. All 76 tests passed despite the warning. This phase did not change client dependencies. Coverage gaps include both `created_at` sort directions, several schema/error-handler fallback branches, missing-record PATCH/transition paths, and updating each editable field independently. These are candidate future tests, not new tests added in this phase. The installed `pip-audit` tool is only in the ignored development virtual environment; it was not added to project requirements.
