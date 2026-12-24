@@ -70,3 +70,67 @@ Verified on 2026-12-23: `npm run build` passed, `npm run lint` passed, and `npm 
 - There is no production backend, authentication, persistence, or real network integration yet.
 - Automated DOM tests run in jsdom and do not replace checks in real browsers or assistive technology.
 - The product contract in `TRACKER_PRODUCT.md` is marked as a proposal; a separately deployed server was not tested.
+
+## Day 5: FastAPI backend
+
+The Day 5 backend implements the local v1 record API with Python 3.12, FastAPI, Pydantic, and an in-memory store. The product contract is still a proposal, and the backend is not persistent.
+
+### Setup and startup
+
+From the repository root:
+
+```sh
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+PORT=8000 python run.py
+```
+
+`PORT` is optional and defaults to `8000`. The runner binds to `127.0.0.1` and starts one worker because records live in process memory. Open Swagger UI at `http://127.0.0.1:8000/docs` or the OpenAPI document at `http://127.0.0.1:8000/openapi.json`.
+
+### API operations
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Liveness response: `{"status":"ok"}`. |
+| `POST /records` | Create a record; the server assigns its ID, status, and timestamps. |
+| `GET /records` | Filter, search, sort, and paginate records. |
+| `GET /records/{id}` | Read one record. |
+| `PATCH /records/{id}` | Update one or more editable fields. |
+| `POST /records/{id}/transition` | Apply a legal workflow status transition. |
+
+Errors use the documented `{ "error": { "code", "message", "details" } }` JSON envelope. Malformed JSON is 400, validation errors are 422, missing records are 404, illegal transitions are 409, unsupported methods are 405, and unexpected failures return a sanitized 500 response.
+
+### Backend structure and decisions
+
+- `app/main.py` creates the FastAPI app, registers the records router and exception handlers, and exposes health.
+- `app/routers/records.py` defines the five record routes and their OpenAPI success and error models.
+- `app/schemas.py` contains strict Pydantic request/response models, trimming and validation rules, and the OpenAPI-only PATCH schema adjustment. PATCH properties are optional in the schema but reject explicit null at runtime.
+- `app/storage.py` owns the in-memory record store, filtering, sorting, paging, timestamps, partial updates, and locking.
+- `app/workflow.py` contains the allowed status transitions. `app/errors.py` maps validation, HTTP, and unexpected exceptions to the shared envelope and logs unexpected errors server-side.
+- `run.py` reads `PORT` and selects one worker.
+
+Key implementation decisions:
+
+1. A lock protects in-memory operations and ID allocation so concurrent creates do not overwrite records.
+2. One worker is used because separate worker processes would each have a different in-memory store.
+3. Pydantic models reject unknown fields and explicit null PATCH values; the generated PATCH schema is adjusted without changing runtime validation.
+4. A shared exception layer standardizes error bodies while preserving applicable HTTP headers and keeping internal exception text out of responses.
+
+### Day 5 verification
+
+The seven official public examples passed. The prior HTTP regression run passed 132 assertions. Concurrent creation completed 100 of 100 requests with eight workers, assigned 100 distinct contiguous IDs (17–116), preserved the existing 16 records, and ended with 116 records. On an isolated server populated with 1,500 records, `GET /records?limit=100` returned total 1,500 and 100 items in 0.006914 seconds.
+
+After the approved PATCH OpenAPI correction, targeted runtime checks passed: valid partial PATCH returned 200 and preserved omitted fields; explicit null, empty PATCH, and unknown fields each returned 422. Generated schema checks confirmed `minProperties: 1`, `additionalProperties: false`, four optional non-nullable fields, and no `default: null`. No temporary verification routes appear in OpenAPI.
+
+Final backend quality checks passed with Python 3.12.10: strict mypy checked nine source files, Ruff lint passed, Ruff format check found nine formatted files, and `pip check` found no broken requirements.
+
+| Scan | Actual result |
+|---|---|
+| pip-audit 2.10.1 | No known vulnerabilities found. |
+| Bandit 1.9.4 | No findings; 620 lines scanned, all severity and confidence counts zero. |
+| Radon 6.0.1 | 38 blocks; average cyclomatic complexity A (2.37). `RecordStore.list_records` was the highest at C (17); no refactor was made just to lower the score. |
+| jscpd 4.3.0 | Seven Python files, zero clone blocks, 0% duplication. |
+
+Known gaps: storage resets when the process restarts and is intentionally single-process; there is no database or authentication. `TRACKER_PRODUCT.md` is a local proposal, so compatibility with an independently deployed service is not confirmed. HTTP, schema, and in-memory checks were run; no real-browser or production deployment test is claimed.
