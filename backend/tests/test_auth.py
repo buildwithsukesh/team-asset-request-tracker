@@ -453,8 +453,15 @@ def test_admin_seed_requires_configuration_when_no_admin_exists(
 
 def test_health_route_is_public_and_does_not_read_a_session(
     client: TestClient,
+    test_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(main_module, "get_engine", lambda: test_engine)
+
     response = client.get("/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {
+        "status": "ok",
+        "database": "ok",
+    }

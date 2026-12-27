@@ -122,3 +122,14 @@ Final PostgreSQL checks confirmed `tracker_app` and `tracker_test` are both at A
 Frontend verification passed: `npm test -- --run` passed 64 tests across nine files, `npm run lint` passed, and `npm run build` passed (including TypeScript build checking). `npm audit --audit-level=low` found zero vulnerabilities. The backend suite emitted the existing Starlette deprecation warning about HTTPX-backed `TestClient`; dependencies were not changed. During final verification the sandbox first blocked loopback PostgreSQL access; the same suite was then run with approved local network access and all tests passed. No application production database was used by the test runner.
 
 The final error handler logs only the unexpected exception type and generic event, without stack traces or exception text in ordinary application logs or responses. The debugging regression test checks both response and captured logs. README.md contains the Day 8 setup, authorization, security decisions, final results and limitations. No environment files, actual secrets, dependency upgrades, or generated coverage files were added to Git. No changes were staged, committed, pushed, or merged as part of verification until the final reviewed staging step.
+
+
+## Day 9 — December 27, 2026
+
+Used ChatGPT to understand and implement Dockerfiles,
+Docker Compose, Nginx routing, database health checks,
+pytest updates and GitHub Actions CI.
+
+Manually executed Docker builds, container startup,
+database failure checks and container restart verification.
+

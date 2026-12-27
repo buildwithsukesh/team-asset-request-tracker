@@ -154,7 +154,8 @@ class RecordQuery(RequestModel):
 
 
 class HealthResponse(BaseModel):
-    status: Literal["ok"]
+    status: Literal["ok", "unavailable"]
+    database: Literal["ok", "down"]
 
 
 class Role(StrEnum):

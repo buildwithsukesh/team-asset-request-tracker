@@ -1,5 +1,8 @@
+from unittest.mock import patch
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import Engine
 
 from app.main import allowed_origins_from_environment, create_app
 
@@ -29,10 +32,14 @@ def test_wildcard_origin_is_rejected(
 
 def test_cors_allows_configured_origin_and_exposes_auth_headers(
     monkeypatch: pytest.MonkeyPatch,
+    test_engine: Engine,
 ) -> None:
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://frontend.example")
 
-    with TestClient(create_app()) as client:
+    with (
+        patch("app.main.get_engine", return_value=test_engine),
+        TestClient(create_app()) as client,
+    ):
         response = client.get(
             "/health",
             headers={"Origin": "https://frontend.example"},
@@ -47,10 +54,14 @@ def test_cors_allows_configured_origin_and_exposes_auth_headers(
 
 def test_cors_does_not_allow_unconfigured_origin(
     monkeypatch: pytest.MonkeyPatch,
+    test_engine: Engine,
 ) -> None:
     monkeypatch.setenv("ALLOWED_ORIGINS", "https://frontend.example")
 
-    with TestClient(create_app()) as client:
+    with (
+        patch("app.main.get_engine", return_value=test_engine),
+        TestClient(create_app()) as client,
+    ):
         response = client.get(
             "/health",
             headers={"Origin": "https://attacker.example"},

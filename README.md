@@ -249,3 +249,43 @@ Frontend verification passed: `npm test` ran 64 tests across nine files; `npm ru
 Read-only Alembic checks confirmed that both `tracker_app` and `tracker_test` are at revision `20261227_03` and report no schema drift. PostgreSQL integration tests ran only against `tracker_test`; the test runner cleared `DATABASE_URL`, and the fixture rejects any target other than loopback `tracker_test`. They covered migration/schema, persistence across sessions, rollback, database constraints, concurrent transitions, wildcard search, sorting, pagination, auth/ownership, and health behavior. The existing TestClient lifecycle persistence test passed. An actual FastAPI server-process restart and PostgreSQL container restart were not run; the prior temporary process-restart verification was rejected by the user, and the running app/container were left alone.
 
 Known limitations: the in-memory rate limiter is per process and resets on restart; it is not shared across multiple app instances. Admin creation remains requester-only by approved interpretation. No registration or role-management screen was added; those endpoints are available to API clients. The assignment/product contract does not specify self-demotion or preservation of a final admin. Full Unicode case-insensitive matching and database collation parity remain dependent on PostgreSQL collation behavior. No real-browser/deployed-service test or PostgreSQL container restart test is claimed.
+
+
+## Day 9 — Docker and CI/CD
+
+The application runs using three Docker services:
+- web: React and Nginx
+- api: FastAPI
+- db: PostgreSQL
+
+### Run the application
+
+1. Copy `.env.example` to `.env`.
+2. Replace placeholder secrets with secure random values.
+3. Run `docker compose up --build -d`.
+4. Open http://localhost:8080.
+
+Alembic migrations run automatically before FastAPI starts.
+
+### Health checks
+
+- HTTP 200: API and database available.
+- HTTP 503: Database unavailable.
+
+### Persistence
+
+PostgreSQL data is stored in a named Docker volume.
+Use `docker compose down` to stop the application.
+Avoid `docker compose down -v` because it deletes stored data.
+
+### Continuous Integration
+
+GitHub Actions checks backend tests, PostgreSQL integration
+tests, frontend tests, linting, type checking and Docker builds.
+
+### Verification
+
+- Backend and frontend Docker builds: Passed.
+- Docker Compose startup: Passed.
+- Database health and failure responses: Passed.
+- Compose shutdown and restart: Passed.
