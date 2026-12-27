@@ -1,22 +1,82 @@
-# An optional self-check for your own public repository. It does not decide any score, and it does
-# not run in the bootcamp organisation.
-name: ci
+
+name: CI
+
 on:
   push:
   pull_request:
+
 permissions:
   contents: read
+
 jobs:
-  files:
+  backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
+    defaults:
+      run:
+        working-directory: backend
+
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
         with:
-          persist-credentials: false
-      - name: Required files exist
+          python-version: "3.12"
+
+      - name: Install dependencies
         run: |
-          test -f AI_USAGE.md
-          test -f bootcamp.yaml
+          pip install -r requirements.txt
+          pip install pytest httpx
+
+      - name: Lint and formatting
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Type checking
+        run: mypy .
+
+      - name: Tests
+        run: python -m pytest -m "not postgresql" -q
+
+      - name: Dependency check
+        run: pip check
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      VITE_API_URL: /api
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Docker images
+        run: docker compose --env-file .env.example build
+
+      - name: Validate Compose
+        run: docker compose --env-file .env.example config --quiet
