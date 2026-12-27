@@ -158,3 +158,68 @@ class RecordQuery(RequestModel):
 
 class HealthResponse(BaseModel):
     status: Literal["ok"]
+
+
+class Role(StrEnum):
+    REQUESTER = "requester"
+    REVIEWER = "reviewer"
+    ADMIN = "admin"
+
+
+Username = Annotated[
+    str,
+    StringConstraints(
+        strict=True,
+        min_length=3,
+        max_length=32,
+        pattern=r"^[a-z0-9_]+$",
+    ),
+]
+
+
+Password = Annotated[
+    str,
+    StringConstraints(
+        strict=True,
+        min_length=10,
+        max_length=128,
+    ),
+]
+
+
+class UserRegister(RequestModel):
+    username: Username
+    password: Password
+
+
+class UserLogin(RequestModel):
+    username: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            min_length=1,
+            max_length=32,
+        ),
+    ]
+    password: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            min_length=1,
+            max_length=128,
+        ),
+    ]
+
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    role: Role
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: Literal[900] = 900

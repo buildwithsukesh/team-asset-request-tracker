@@ -1,7 +1,9 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
+from sqlalchemy.orm import Session
 
+from app.database import get_session
 from app.errors import ErrorResponse
 from app.schemas import (
     RecordCreate,
@@ -11,7 +13,7 @@ from app.schemas import (
     RecordUpdate,
     TransitionRequest,
 )
-from app.storage import store
+from app.storage import RecordStore
 from app.workflow import IllegalTransitionError
 
 router = APIRouter(
@@ -29,6 +31,21 @@ router = APIRouter(
 RecordId = Annotated[int, Path(gt=0)]
 
 
+def get_store(
+    session: Annotated[
+        Session,
+        Depends(get_session),
+    ],
+) -> RecordStore:
+    return RecordStore(session)
+
+
+StoreDependency = Annotated[
+    RecordStore,
+    Depends(get_store),
+]
+
+
 # Lesson 9: Create a record
 
 
@@ -41,7 +58,10 @@ RecordId = Annotated[int, Path(gt=0)]
         422: {"model": ErrorResponse, "description": "Request validation failed"},
     },
 )
-def create_record(data: RecordCreate) -> RecordResponse:
+def create_record(
+    data: RecordCreate,
+    store: StoreDependency,
+) -> RecordResponse:
     return store.create(data)
 
 
@@ -58,6 +78,7 @@ def create_record(data: RecordCreate) -> RecordResponse:
 )
 def list_records(
     query: Annotated[RecordQuery, Query()],
+    store: StoreDependency,
 ) -> RecordListResponse:
     return store.list_records(query)
 
@@ -74,7 +95,10 @@ def list_records(
         422: {"model": ErrorResponse, "description": "Request validation failed"},
     },
 )
-def get_record(id: RecordId) -> RecordResponse:
+def get_record(
+    id: RecordId,
+    store: StoreDependency,
+) -> RecordResponse:
     record = store.get(id)
 
     if record is None:
@@ -102,6 +126,7 @@ def get_record(id: RecordId) -> RecordResponse:
 def update_record(
     id: RecordId,
     data: RecordUpdate,
+    store: StoreDependency,
 ) -> RecordResponse:
     record = store.update(id, data)
 
@@ -131,6 +156,7 @@ def update_record(
 def transition_record(
     id: RecordId,
     data: TransitionRequest,
+    store: StoreDependency,
 ) -> RecordResponse:
     try:
         record = store.transition(id, data.status)
