@@ -1,5 +1,5 @@
 
-import { mockFetch } from "./mockApi";
+import { apiFetch } from "./apiClient";
 import { ApiError, InvalidResponseError } from "./apiError";
 
 import type {
@@ -17,7 +17,6 @@ function isFormField(value: string): value is keyof FormErrors {
     return (
         value === "title" ||
         value === "description" ||
-        value === "owner" ||
         value === "category"
     );
 }
@@ -39,9 +38,6 @@ function validationMessage(field: keyof FormErrors, issue: string): string {
         }
         if (field === "description") {
             return "Description must not exceed 2000 characters.";
-        }
-        if (field === "owner") {
-            return "Owner must not exceed 80 characters.";
         }
     }
 
@@ -200,7 +196,7 @@ export async function getRecords(
     const url =
         `${API_URL.replace(/\/$/, "")}/records?${params}`;
 
-    const response = await mockFetch(url, { signal });
+    const response = await apiFetch(url, { signal });
 
     if (!response.ok) {
         throw await parseApiError(response);
@@ -307,7 +303,7 @@ async function requestRecord(
     const url =
         `${API_URL.replace(/\/$/, "")}${path}`;
 
-    const response = await mockFetch(
+    const response = await apiFetch(
         url,
         options
     );

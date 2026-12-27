@@ -66,6 +66,42 @@ def test_registration_rejects_client_supplied_role(
     ]
 
 
+@pytest.mark.parametrize(
+    ("username", "password"),
+    [
+        ("ab", "fictional-password-123"),
+        ("a" * 33, "fictional-password-123"),
+        ("Uppercase", "fictional-password-123"),
+        ("bad-name", "fictional-password-123"),
+        ("valid_name", "short"),
+        ("valid_name", "p" * 129),
+    ],
+)
+def test_registration_enforces_username_and_password_boundaries(
+    client: TestClient,
+    username: str,
+    password: str,
+) -> None:
+    response = client.post(
+        "/auth/register",
+        json={"username": username, "password": password},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_registration_accepts_username_and_password_boundaries(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/auth/register",
+        json={"username": "a" * 32, "password": "p" * 128},
+    )
+
+    assert response.status_code == 201
+
+
 def test_duplicate_username_returns_conflict(client: TestClient) -> None:
     payload = {
         "username": "alex_1",
@@ -200,7 +236,15 @@ def test_current_user_requires_bearer_token(client: TestClient) -> None:
 
 @pytest.mark.parametrize(
     "token_kind",
-    ["malformed", "tampered", "expired", "missing_user", "other_key"],
+    [
+        "malformed",
+        "tampered",
+        "expired",
+        "missing_user",
+        "other_key",
+        "missing_claim",
+        "invalid_subject",
+    ],
 )
 def test_current_user_rejects_invalid_tokens(
     client: TestClient,
@@ -228,6 +272,22 @@ def test_current_user_rejects_invalid_tokens(
             "different-fictional-signing-key-value",
             algorithm=ALGORITHM,
         )
+    elif token_kind == "missing_claim":
+        token = jwt.encode(
+            {"sub": "1", "iat": now},
+            os.environ["JWT_SECRET"],
+            algorithm=ALGORITHM,
+        )
+    elif token_kind == "invalid_subject":
+        token = jwt.encode(
+            {
+                "sub": "not-a-user-id",
+                "iat": now,
+                "exp": now + timedelta(minutes=15),
+            },
+            os.environ["JWT_SECRET"],
+            algorithm=ALGORITHM,
+        )
     else:
         token = create_access_token(999)
 
@@ -241,7 +301,57 @@ def test_current_user_rejects_invalid_tokens(
     assert response.json()["error"]["code"] == "unauthorized"
 
 
+def test_login_rate_limit_returns_401_five_times_then_429(
+    client: TestClient,
+) -> None:
+    for attempt in range(5):
+        response = client.post(
+            "/auth/login",
+            json={
+                "username": "unknown_account",
+                "password": "incorrect-fictional-password",
+            },
+            headers={"X-Forwarded-For": f"198.51.100.{attempt + 1}"},
+        )
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+
+    limited = client.post(
+        "/auth/login",
+        json={
+            "username": "UNKNOWN_ACCOUNT",
+            "password": "incorrect-fictional-password",
+        },
+        headers={"X-Forwarded-For": "203.0.113.99"},
+    )
+
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "rate_limited"
+    assert int(limited.headers["retry-after"]) > 0
+
+
+def test_failed_login_does_not_log_password_or_signing_key(
+    client: TestClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.clear()
+    password = "fictional-sensitive-password"
+    secret = os.environ["JWT_SECRET"]
+
+    response = client.post(
+        "/auth/login",
+        json={"username": "no_account", "password": password},
+    )
+
+    assert response.status_code == 401
+    assert password not in response.text
+    assert secret not in response.text
+    assert password not in caplog.text
+    assert secret not in caplog.text
+
+
 def test_admin_seed_is_idempotent_and_stores_hash(
+    client: TestClient,
     test_engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -258,6 +368,21 @@ def test_admin_seed_is_idempotent_and_stores_hash(
 
     with TestClient(app):
         pass
+
+    login = client.post(
+        "/auth/login",
+        json={
+            "username": os.environ["SEED_ADMIN_USERNAME"],
+            "password": os.environ["SEED_ADMIN_PASSWORD"],
+        },
+    )
+    assert login.status_code == 200
+    current = client.get(
+        "/auth/me",
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    assert current.status_code == 200
+    assert current.json()["role"] == "admin"
 
     with Session(test_engine) as session:
         admin = session.scalar(select(User).where(User.role == "admin"))
@@ -312,6 +437,18 @@ def test_admin_seed_does_not_promote_conflicting_requester(
 
     assert user is not None
     assert user.role == "requester"
+
+
+def test_admin_seed_requires_configuration_when_no_admin_exists(
+    test_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SEED_ADMIN_USERNAME", raising=False)
+    monkeypatch.delenv("SEED_ADMIN_PASSWORD", raising=False)
+
+    with Session(test_engine) as session:
+        with pytest.raises(RuntimeError, match="Admin seed configuration is required"):
+            seed_admin(session)
 
 
 def test_health_route_is_public_and_does_not_read_a_session(

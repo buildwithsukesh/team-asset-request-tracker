@@ -8,6 +8,7 @@ import {
 } from "react-router";
 
 import RecordForm from "../components/RecordForm";
+import { useAuth } from "../auth/useAuth";
 
 import {
     getRecord,
@@ -36,6 +37,8 @@ const invalidIdError: LoadError = {
 
 function EditRecordPage() {
 
+    const { user } = useAuth();
+
     const location = useLocation();
 
     const { id } = useParams();
@@ -43,6 +46,10 @@ function EditRecordPage() {
     const recordId = Number(id);
 
     const navigate = useNavigate();
+
+    if (user?.role === "reviewer") {
+        return <section><h1>Edit record</h1><p role="alert">You are not allowed to edit records.</p></section>;
+    }
 
     const validId =
         id !== undefined &&
@@ -216,11 +223,6 @@ function EditRecordContent({
         ) {
 
             changes.description = data.description;
-        }
-
-        if (data.owner !== record.owner) {
-
-            changes.owner = data.owner;
         }
 
         if (data.category !== record.category) {

@@ -5,7 +5,6 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger(__name__)
@@ -222,16 +221,10 @@ async def unexpected_exception_handler(
     request: Request,
     exc: Exception,
 ) -> JSONResponse:
-    if isinstance(exc, SQLAlchemyError):
-        logger.error(
-            "Unexpected server error (database exception type: %s)",
-            type(exc).__name__,
-        )
-    else:
-        logger.error(
-            "Unexpected server error",
-            exc_info=exc,
-        )
+    logger.error(
+        "Unexpected server error (exception type: %s)",
+        type(exc).__name__,
+    )
 
     return error_response(
         status_code=500,

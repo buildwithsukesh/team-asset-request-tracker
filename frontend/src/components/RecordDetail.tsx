@@ -15,6 +15,7 @@ interface RecordDetailProps {
     onMove: (status: Status) => void;
     isUpdating: boolean;
     workflowError: string;
+    role: "requester" | "reviewer" | "admin";
 }
 
 const statusLabels: Record<Status, string> = {
@@ -31,11 +32,20 @@ function RecordDetail({
     onEdit,
     onMove,
     isUpdating,
-    workflowError
+    workflowError,
+    role
 }: RecordDetailProps) {
 
-    const allowedTransitions =
-        getAllowedTransitions(record.status);
+    const allowedTransitions = getAllowedTransitions(record.status).filter(status => {
+        if (role === "admin") {
+            return true;
+        }
+        if (role === "requester") {
+            return record.status === "new" && status === "in_review";
+        }
+        return record.status === "in_review" &&
+            (status === "approved" || status === "rejected");
+    });
 
     return (
         <section className="record-detail">
@@ -74,9 +84,11 @@ function RecordDetail({
                 </div>
             )}
 
-            <button type="button" onClick={onEdit} disabled={isUpdating}>
-                Edit record
-            </button>
+            {role !== "reviewer" && (
+                <button type="button" onClick={onEdit} disabled={isUpdating}>
+                    Edit record
+                </button>
+            )}
 
             <button type="button" onClick={onBack} disabled={isUpdating}>
                 Back to records

@@ -1,9 +1,11 @@
 import pytest
+from conftest import AuthenticatedUser
 from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.main import app
+from app.models import User
 from app.schemas import RecordCreate, RecordResponse
 from app.storage import RecordStore
 
@@ -41,21 +43,29 @@ def assert_error(
 )
 def test_errors(
     client: TestClient,
+    requester: AuthenticatedUser,
     method: str,
     path: str,
     status: int,
     code: str,
 ) -> None:
-    response = client.request(method, path)
+    headers = requester.headers if path.startswith("/records") else None
+    response = client.request(method, path, headers=headers)
 
     assert_error(response, status, code)
 
 
-def test_invalid_json(client: TestClient) -> None:
+def test_invalid_json(
+    client: TestClient,
+    requester: AuthenticatedUser,
+) -> None:
     response = client.post(
         "/records",
         content='{"title":',
-        headers={"Content-Type": "application/json"},
+        headers={
+            **requester.headers,
+            "Content-Type": "application/json",
+        },
     )
 
     assert_error(response, 400, "invalid_json")
@@ -63,12 +73,14 @@ def test_invalid_json(client: TestClient) -> None:
 
 def test_database_error_is_sanitized(
     client: TestClient,
+    requester: AuthenticatedUser,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     def failing_create(
         self: RecordStore,
         data: RecordCreate,
+        user: User,
     ) -> RecordResponse:
         raise SQLAlchemyError("private SQL and parameter details")
 
@@ -79,9 +91,9 @@ def test_database_error_is_sanitized(
             "/records",
             json={
                 "title": "Laptop Request",
-                "owner": "Sukesh",
                 "category": "hardware",
             },
+            headers=requester.headers,
         )
 
     assert response.status_code == 500

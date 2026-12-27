@@ -11,7 +11,6 @@ export function validateRecordForm(
 
     const title = data.title.trim();
     const description = data.description.trim();
-    const owner = data.owner.trim();
 
     if (title.length === 0) {
         errors.title = "Title is required.";
@@ -26,13 +25,6 @@ export function validateRecordForm(
     if (description.length > 2000) {
         errors.description =
             "Description must not exceed 2000 characters.";
-    }
-
-    if (owner.length === 0) {
-        errors.owner = "Owner is required.";
-    } else if (owner.length > 80) {
-        errors.owner =
-            "Owner must not exceed 80 characters.";
     }
 
     if (

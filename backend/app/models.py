@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Identity,
     Integer,
     String,
@@ -65,6 +66,11 @@ class Record(Base):
     owner: Mapped[str] = mapped_column(
         String(80),
         nullable=False,
+    )
+
+    owner_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id"),
+        nullable=True,
     )
 
     category: Mapped[str] = mapped_column(

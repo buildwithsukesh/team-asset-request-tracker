@@ -30,7 +30,6 @@ function RecordForm({
         useState<RecordFormData>({
             title: record?.title ?? "",
             description: record?.description ?? "",
-            owner: record?.owner ?? "",
             category: record?.category ?? ""
         });
 
@@ -55,7 +54,7 @@ function RecordForm({
         }
 
         const firstInvalidField =
-            (["title", "description", "owner", "category"] as const)
+            (["title", "description", "category"] as const)
                 .find(field => Boolean(errors[field]));
 
         if (!firstInvalidField) {
@@ -106,7 +105,6 @@ function RecordForm({
             await onSubmit({
                 title: formData.title.trim(),
                 description: formData.description.trim(),
-                owner: formData.owner.trim(),
                 category: formData.category
             });
 
@@ -210,40 +208,6 @@ function RecordForm({
                             role="alert"
                         >
                             {errors.description}
-                        </p>
-                    )}
-                </div>
-
-                <div className="form-field">
-                    <label htmlFor="owner">Owner</label>
-
-                    <input
-                        id="owner"
-                        name="owner"
-                        value={formData.owner}
-                        disabled={saving}
-                        aria-invalid={!!errors.owner}
-                        aria-describedby={
-                            errors.owner
-                                ? "owner-error"
-                                : undefined
-                        }
-                        onChange={event => {
-                            setFormData(previous => ({
-                                ...previous,
-                                owner: event.target.value
-                            }));
-                            setErrors(previous => ({ ...previous, owner: undefined }));
-                        }}
-                    />
-
-                    {errors.owner && (
-                        <p
-                            id="owner-error"
-                            className="field-error"
-                            role="alert"
-                        >
-                            {errors.owner}
                         </p>
                     )}
                 </div>

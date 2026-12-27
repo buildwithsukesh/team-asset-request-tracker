@@ -86,7 +86,6 @@ describe("mockFetch cancellation", () => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 title: "  Test monitor  ",
-                owner: "  Avery Kim  ",
                 category: "hardware"
             })
         });
@@ -97,7 +96,7 @@ describe("mockFetch cancellation", () => {
         expect(created).toMatchObject({
             title: "Test monitor",
             description: "",
-            owner: "Avery Kim",
+            owner: "Demo User",
             status: "new"
         });
 
@@ -120,7 +119,7 @@ describe("mockFetch cancellation", () => {
         await expect(patchResponse.json()).resolves.toMatchObject({
             id,
             title: "Replacement monitor",
-            owner: "Avery Kim"
+            owner: "Demo User"
         });
 
         const transitionResponse = await fetchAfterDelay(`/api/records/${id}/transition`, {
@@ -191,7 +190,6 @@ describe("mockFetch cancellation", () => {
         vi.useFakeTimers();
         const body = JSON.stringify({
             title: "Valid title",
-            owner: "Avery Kim",
             category: "software"
         });
 
@@ -222,7 +220,6 @@ describe("mockFetch cancellation", () => {
             method: "POST",
             body: JSON.stringify({
                 title: "Conflict test request",
-                owner: "Avery Kim",
                 category: "access"
             })
         });

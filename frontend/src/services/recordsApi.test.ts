@@ -9,7 +9,7 @@ const mockFetch = vi.hoisted(() =>
     vi.fn<(url: string, options?: RequestInit) => Promise<Response>>()
 );
 
-vi.mock("./mockApi", () => ({ mockFetch }));
+vi.mock("./apiClient", () => ({ apiFetch: mockFetch }));
 
 const query: RecordQuery = {
     q: "",
