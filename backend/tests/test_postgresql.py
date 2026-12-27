@@ -420,11 +420,23 @@ def test_postgresql_pagination_beyond_end(postgres_engine: Engine) -> None:
     assert result.total == 3
 
 
-def test_postgresql_health_does_not_require_database() -> None:
+def test_postgresql_health_requires_database(
+    postgres_engine: Engine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "app.main.get_engine",
+        lambda: postgres_engine,
+    )
+
     with TestClient(app) as client:
         response = client.get("/health")
+
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {
+        "status": "ok",
+        "database": "ok",
+    }
 
 
 def test_postgresql_persists_across_fastapi_client_restart(
