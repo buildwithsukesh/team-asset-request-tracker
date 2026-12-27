@@ -8,6 +8,7 @@ import {
 } from "react-router";
 
 import RecordDetail from "../components/RecordDetail";
+import { useAuth } from "../auth/useAuth";
 
 import {
     getRecord,
@@ -82,6 +83,8 @@ function RecordDetailPage() {
 function RecordDetailContent({
     recordId
 }: RecordDetailContentProps) {
+
+    const { user } = useAuth();
 
     const navigate = useNavigate();
 
@@ -400,6 +403,7 @@ function RecordDetailContent({
                         onEdit={handleEdit}
                         isUpdating={updatingStatus}
                         workflowError={workflowError}
+                        role={user?.role ?? "requester"}
                     />
 
                 )}

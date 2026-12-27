@@ -1,9 +1,13 @@
 import pytest
+from conftest import AuthenticatedUser
 from fastapi.testclient import TestClient
 
 
 @pytest.fixture
-def seeded_client(client: TestClient) -> TestClient:
+def seeded_client(
+    client: TestClient,
+    requester: AuthenticatedUser,
+) -> tuple[TestClient, AuthenticatedUser]:
     data = [
         ("Laptop", "hardware"),
         ("Office License", "software"),
@@ -17,8 +21,8 @@ def seeded_client(client: TestClient) -> TestClient:
             json={
                 "title": title,
                 "category": category,
-                "owner": "Sukesh",
             },
+            headers=requester.headers,
         )
 
         assert response.status_code == 201
@@ -26,10 +30,11 @@ def seeded_client(client: TestClient) -> TestClient:
     response = client.post(
         "/records/1/transition",
         json={"status": "in_review"},
+        headers=requester.headers,
     )
     assert response.status_code == 200
 
-    return client
+    return client, requester
 
 
 @pytest.mark.parametrize(
@@ -48,11 +53,12 @@ def seeded_client(client: TestClient) -> TestClient:
     ],
 )
 def test_queries(
-    seeded_client: TestClient,
+    seeded_client: tuple[TestClient, AuthenticatedUser],
     params: dict[str, str],
     expected_ids: list[int],
 ) -> None:
-    response = seeded_client.get("/records", params=params)
+    client, requester = seeded_client
+    response = client.get("/records", params=params, headers=requester.headers)
 
     assert response.status_code == 200
 
@@ -67,13 +73,15 @@ def test_queries(
     [(0, [4, 3]), (2, [2, 1]), (4, [])],
 )
 def test_pagination(
-    seeded_client: TestClient,
+    seeded_client: tuple[TestClient, AuthenticatedUser],
     offset: int,
     expected_ids: list[int],
 ) -> None:
-    response = seeded_client.get(
+    client, requester = seeded_client
+    response = client.get(
         "/records",
         params={"limit": 2, "offset": offset},
+        headers=requester.headers,
     )
 
     assert response.status_code == 200
@@ -88,10 +96,11 @@ def test_pagination(
 
 @pytest.mark.parametrize("sort", ["created_at", "-created_at"])
 def test_created_at_sort_modes(
-    seeded_client: TestClient,
+    seeded_client: tuple[TestClient, AuthenticatedUser],
     sort: str,
 ) -> None:
-    response = seeded_client.get("/records", params={"sort": sort})
+    client, requester = seeded_client
+    response = client.get("/records", params={"sort": sort}, headers=requester.headers)
 
     assert response.status_code == 200
     timestamps = [item["created_at"] for item in response.json()["items"]]
@@ -101,6 +110,7 @@ def test_created_at_sort_modes(
 @pytest.mark.parametrize("literal", ["%", "_"])
 def test_search_treats_wildcards_literally(
     client: TestClient,
+    requester: AuthenticatedUser,
     literal: str,
 ) -> None:
     matching_title = f"Literal {literal} marker"
@@ -110,13 +120,35 @@ def test_search_treats_wildcards_literally(
             "/records",
             json={
                 "title": title,
-                "owner": "Sukesh",
                 "category": "hardware",
             },
+            headers=requester.headers,
         )
         assert response.status_code == 201
 
-    response = client.get("/records", params={"q": literal})
+    response = client.get("/records", params={"q": literal}, headers=requester.headers)
 
     assert response.status_code == 200
     assert [item["title"] for item in response.json()["items"]] == [matching_title]
+
+
+def test_sql_like_text_is_stored_and_searched_as_data(
+    client: TestClient,
+    requester: AuthenticatedUser,
+) -> None:
+    title = "Request ' OR 1=1 -- remains text"
+    created = client.post(
+        "/records",
+        json={"title": title, "category": "other"},
+        headers=requester.headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["title"] == title
+
+    response = client.get(
+        "/records",
+        params={"q": "OR 1=1"},
+        headers=requester.headers,
+    )
+    assert response.status_code == 200
+    assert [item["title"] for item in response.json()["items"]] == [title]

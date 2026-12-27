@@ -14,6 +14,26 @@
   outline-offset: -3px;
 }
 
+.session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.login-panel {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 28rem);
+  min-width: 0;
+}
+
+.login-panel form {
+  display: grid;
+  gap: 1rem;
+}
+
 .app-main > header h1,
 .record-form h1,
 .record-detail h1 {

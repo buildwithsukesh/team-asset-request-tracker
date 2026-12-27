@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { getRecords } from "../services/recordsApi";
 import RecordsPage from "./RecordsPage";
 import { makeRecord } from "../test/fixtures";
+import { withRequesterAuth } from "../test/auth";
 
 type GetRecords = typeof getRecords;
 
@@ -19,11 +20,13 @@ vi.mock("../services/recordsApi", () => ({
 
 function renderRecordsPage(entry = "/records") {
     return render(
-        <MemoryRouter initialEntries={[entry]}>
-            <Routes>
-                <Route path="/records" element={<RecordsPage />} />
-            </Routes>
-        </MemoryRouter>
+        withRequesterAuth(
+            <MemoryRouter initialEntries={[entry]}>
+                <Routes>
+                    <Route path="/records" element={<RecordsPage />} />
+                </Routes>
+            </MemoryRouter>
+        )
     );
 }
 

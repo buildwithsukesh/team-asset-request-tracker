@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 
 from app.dependencies import (
     CurrentUser,
@@ -6,6 +6,7 @@ from app.dependencies import (
     unauthorized_error,
 )
 from app.errors import APIError
+from app.rate_limit import LoginRateLimiter
 from app.schemas import (
     TokenResponse,
     UserLogin,
@@ -29,6 +30,7 @@ router = APIRouter(
 )
 
 DUMMY_PASSWORD_HASH = hash_password("dummy-password-not-a-real-account")
+login_rate_limiter = LoginRateLimiter()
 
 
 @router.post(
@@ -67,22 +69,44 @@ def register(
 def login(
     data: UserLogin,
     session: DatabaseSession,
+    request: Request,
 ) -> TokenResponse:
-    user = get_user_by_username(
-        session,
+    client_address = request.client.host if request.client is not None else "unknown"
+    reservation, retry_after = login_rate_limiter.reserve(
         data.username,
+        client_address,
     )
 
-    hashed_password = user.password_hash if user is not None else DUMMY_PASSWORD_HASH
+    if reservation is None:
+        raise APIError(
+            status_code=429,
+            code="rate_limited",
+            message="Too many failed login attempts. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
 
-    password_valid = verify_password(
-        data.password,
-        hashed_password,
-    )
+    try:
+        user = get_user_by_username(
+            session,
+            data.username,
+        )
+
+        hashed_password = (
+            user.password_hash if user is not None else DUMMY_PASSWORD_HASH
+        )
+
+        password_valid = verify_password(
+            data.password,
+            hashed_password,
+        )
+    except Exception:
+        login_rate_limiter.cancel(reservation)
+        raise
 
     if user is None or not password_valid:
         raise unauthorized_error()
 
+    login_rate_limiter.cancel(reservation)
     token = create_access_token(user.id)
 
     return TokenResponse(access_token=token)

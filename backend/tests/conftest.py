@@ -1,5 +1,6 @@
 import secrets
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,7 +10,19 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import get_session
 from app.main import app
-from app.models import Base
+from app.models import Base, User
+from app.rate_limit import LoginRateLimiter
+
+
+@dataclass(frozen=True)
+class AuthenticatedUser:
+    user_id: int
+    username: str
+    token: str
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
 
 
 @pytest.fixture(autouse=True)
@@ -23,6 +36,10 @@ def isolated_auth_environment(
         secrets.token_urlsafe(24),
     )
     monkeypatch.delenv("DATABASE_URL", raising=False)
+
+    from app.routers import auth as auth_module
+
+    monkeypatch.setattr(auth_module, "login_rate_limiter", LoginRateLimiter())
 
 
 @pytest.fixture
@@ -62,17 +79,84 @@ def client(
         app.dependency_overrides.pop(get_session, None)
 
 
+def make_authenticated_user(
+    client: TestClient,
+    username: str,
+) -> AuthenticatedUser:
+    password = "fictional-test-password"
+    registration = client.post(
+        "/auth/register",
+        json={"username": username, "password": password},
+    )
+    assert registration.status_code == 201
+
+    login = client.post(
+        "/auth/login",
+        json={"username": username, "password": password},
+    )
+    assert login.status_code == 200
+
+    return AuthenticatedUser(
+        user_id=registration.json()["id"],
+        username=username,
+        token=login.json()["access_token"],
+    )
+
+
+@pytest.fixture
+def requester(client: TestClient) -> AuthenticatedUser:
+    return make_authenticated_user(client, "requester_one")
+
+
+@pytest.fixture
+def second_requester(client: TestClient) -> AuthenticatedUser:
+    return make_authenticated_user(client, "requester_two")
+
+
+def make_role_user(
+    client: TestClient,
+    test_engine: Engine,
+    username: str,
+    role: str,
+) -> AuthenticatedUser:
+    user = make_authenticated_user(client, username)
+    with Session(test_engine) as session:
+        database_user = session.get(User, user.user_id)
+        assert database_user is not None
+        database_user.role = role
+        session.commit()
+
+    return user
+
+
+@pytest.fixture
+def reviewer(
+    client: TestClient,
+    test_engine: Engine,
+) -> AuthenticatedUser:
+    return make_role_user(client, test_engine, "reviewer_one", "reviewer")
+
+
+@pytest.fixture
+def administrator(
+    client: TestClient,
+    test_engine: Engine,
+) -> AuthenticatedUser:
+    return make_role_user(client, test_engine, "admin_one", "admin")
+
+
 @pytest.fixture
 def created_record(
     client: TestClient,
+    requester: AuthenticatedUser,
 ) -> dict[str, object]:
     response = client.post(
         "/records",
         json={
             "title": "Laptop Request",
-            "owner": "Sukesh",
             "category": "hardware",
         },
+        headers=requester.headers,
     )
 
     assert response.status_code == 201

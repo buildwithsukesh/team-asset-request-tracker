@@ -7,6 +7,8 @@ import {
 } from "react-router";
 import { useLocation } from "react-router";
 
+import { useAuth } from "./auth/useAuth";
+import LoginPage from "./pages/LoginPage";
 import RecordsPage from "./pages/RecordsPage";
 import CreateRecordPage from "./pages/CreateRecordPage";
 import RecordDetailPage from "./pages/RecordDetailPage";
@@ -17,6 +19,7 @@ import "./App.css";
 
 function App() {
     const location = useLocation();
+    const { user, loading, logout } = useAuth();
     const mainRef = useRef<HTMLElement | null>(null);
 
     useEffect(() => {
@@ -25,10 +28,19 @@ function App() {
 
     return (
         <main className="app-main" ref={mainRef} tabIndex={-1}>
-
+            {loading ? (
+                <p role="status">Checking your session...</p>
+            ) : user === null ? (
+                <LoginPage />
+            ) : (
+                <>
+                    <div className="session-bar">
+                        <span>Signed in as {user.username} ({user.role})</span>
+                        <button type="button" onClick={logout}>Sign out</button>
+                    </div>
             <Routes>
 
-                <Route
+                    <Route
                     path="/"
                     element={
                         <Navigate
@@ -38,22 +50,22 @@ function App() {
                     }
                 />
 
-                <Route
+                    <Route
                     path="/records"
                     element={<RecordsPage />}
                 />
 
-                <Route
+                    <Route
                     path="/records/new"
                     element={<CreateRecordPage />}
                 />
 
-                <Route
+                    <Route
                     path="/records/:id"
                     element={<RecordDetailPage />}
                 />
 
-                <Route
+                    <Route
                     path="/records/:id/edit"
                     element={<EditRecordPage />}
                 />
@@ -64,7 +76,8 @@ function App() {
                 />
 
             </Routes>
-
+                </>
+            )}
         </main>
     );
 }

@@ -24,9 +24,11 @@ from app.schemas import (
     Category,
     RecordCreate,
     RecordQuery,
+    RecordResponse,
     SortOption,
     Status,
 )
+from app.security import create_access_token
 from app.storage import RecordStore
 from app.users import create_user, get_user_by_username
 from app.workflow import IllegalTransitionError
@@ -78,9 +80,27 @@ def postgres_session(postgres_engine: Engine) -> Iterator[Session]:
 
 
 def create_input(title: str) -> RecordCreate:
-    return RecordCreate(
-        title=title, owner="Phase Seven Test", category=Category.HARDWARE
+    return RecordCreate(title=title, category=Category.HARDWARE)
+
+
+def create_pg_user(session: Session, role: str = "requester") -> User:
+    user = User(
+        username=f"pg_{uuid4().hex[:12]}",
+        password_hash="fictional-test-hash",
+        role=role,
     )
+    session.add(user)
+    session.flush()
+    return user
+
+
+def create_pg_record(
+    session: Session,
+    title: str,
+    user: User | None = None,
+) -> RecordResponse:
+    owner = user if user is not None else create_pg_user(session)
+    return RecordStore(session).create(create_input(title), owner)
 
 
 def test_postgresql_migration_schema(postgres_engine: Engine) -> None:
@@ -91,6 +111,7 @@ def test_postgresql_migration_schema(postgres_engine: Engine) -> None:
         "title",
         "description",
         "owner",
+        "owner_user_id",
         "category",
         "status",
         "created_at",
@@ -108,6 +129,12 @@ def test_postgresql_migration_schema(postgres_engine: Engine) -> None:
     updated_type = columns["updated_at"]["type"]
     assert isinstance(created_type, DateTime) and created_type.timezone
     assert isinstance(updated_type, DateTime) and updated_type.timezone
+    foreign_keys = inspector.get_foreign_keys("records")
+    assert any(
+        foreign_key["constrained_columns"] == ["owner_user_id"]
+        and foreign_key["referred_table"] == "users"
+        for foreign_key in foreign_keys
+    )
 
 
 def test_postgresql_user_migration_schema(postgres_engine: Engine) -> None:
@@ -198,11 +225,15 @@ def test_postgresql_persists_across_independent_sessions(
 ) -> None:
     title = f"Independent {uuid4()}"
     with Session(postgres_engine) as first:
-        created = RecordStore(first).create(create_input(title))
+        user = create_pg_user(first)
+        created = RecordStore(first).create(create_input(title), user)
         record_id = created.id
+        user_id = user.id
 
     with Session(postgres_engine) as second:
-        fetched = RecordStore(second).get(record_id)
+        fetched_user = second.get(User, user_id)
+        assert fetched_user is not None
+        fetched = RecordStore(second).get(record_id, fetched_user)
 
     assert fetched is not None
     assert fetched.title == title
@@ -224,7 +255,7 @@ def test_postgresql_create_rolls_back_before_commit(postgres_engine: Engine) -> 
 
         event.listen(session, "before_commit", fail_before_commit)
         with pytest.raises(RuntimeError, match="test rollback"):
-            RecordStore(session).create(create_input(f"Rollback {uuid4()}"))
+            create_pg_record(session, f"Rollback {uuid4()}")
         event.remove(session, "before_commit", fail_before_commit)
 
     assert allocated_ids
@@ -236,9 +267,11 @@ def test_postgresql_transition_rolls_back_without_timestamp_change(
     postgres_engine: Engine,
 ) -> None:
     with Session(postgres_engine) as session:
+        user = create_pg_user(session)
         original = RecordStore(session).create(
-            create_input(f"Transition rollback {uuid4()}")
+            create_input(f"Transition rollback {uuid4()}"), user
         )
+        user_id = user.id
 
     def fail_before_commit(session: Session) -> None:
         raise RuntimeError("test rollback")
@@ -248,7 +281,9 @@ def test_postgresql_transition_rolls_back_without_timestamp_change(
 
         event.listen(session, "before_commit", fail_before_commit)
         with pytest.raises(RuntimeError, match="test rollback"):
-            RecordStore(session).transition(original.id, Status.IN_REVIEW)
+            fetched_user = session.get(User, user_id)
+            assert fetched_user is not None
+            RecordStore(session).transition(original.id, Status.IN_REVIEW, fetched_user)
         event.remove(session, "before_commit", fail_before_commit)
 
     with Session(postgres_engine) as session:
@@ -279,13 +314,11 @@ def test_postgresql_identity_is_not_reused_after_rollback(
 
         event.listen(session, "before_commit", fail_before_commit)
         with pytest.raises(RuntimeError, match="test rollback"):
-            RecordStore(session).create(create_input(f"Sequence rollback {uuid4()}"))
+            create_pg_record(session, f"Sequence rollback {uuid4()}")
         event.remove(session, "before_commit", fail_before_commit)
 
     with Session(postgres_engine) as session:
-        next_record = RecordStore(session).create(
-            create_input(f"Sequence next {uuid4()}")
-        )
+        next_record = create_pg_record(session, f"Sequence next {uuid4()}")
 
     assert allocated_ids
     assert next_record.id > allocated_ids[0]
@@ -311,7 +344,11 @@ def test_postgresql_direct_database_constraints(postgres_engine: Engine) -> None
 
 def test_postgresql_concurrent_conflicting_transitions(postgres_engine: Engine) -> None:
     with Session(postgres_engine) as session:
-        record = RecordStore(session).create(create_input(f"Concurrent {uuid4()}"))
+        user = create_pg_user(session)
+        record = RecordStore(session).create(
+            create_input(f"Concurrent {uuid4()}"), user
+        )
+        user_id = user.id
 
     barrier = Barrier(2)
 
@@ -319,7 +356,9 @@ def test_postgresql_concurrent_conflicting_transitions(postgres_engine: Engine) 
         with Session(postgres_engine) as session:
             barrier.wait()
             try:
-                RecordStore(session).transition(record.id, Status.IN_REVIEW)
+                user = session.get(User, user_id)
+                assert user is not None
+                RecordStore(session).transition(record.id, Status.IN_REVIEW, user)
             except IllegalTransitionError:
                 return "conflict"
             return "updated"
@@ -334,12 +373,13 @@ def test_postgresql_literal_wildcard_search(postgres_engine: Engine) -> None:
     token = uuid4().hex
     title = f"Percent_{token}% literal"
     with Session(postgres_engine) as session:
-        RecordStore(session).create(create_input(title))
+        user = create_pg_user(session)
+        RecordStore(session).create(create_input(title), user)
         underscore_result = RecordStore(session).list_records(
-            RecordQuery(q=f"Percent_{token}", sort=SortOption.ID_DESC)
+            RecordQuery(q=f"Percent_{token}", sort=SortOption.ID_DESC), user
         )
         percent_result = RecordStore(session).list_records(
-            RecordQuery(q=f"{token}%", sort=SortOption.ID_DESC)
+            RecordQuery(q=f"{token}%", sort=SortOption.ID_DESC), user
         )
     assert any(item.title == title for item in underscore_result.items)
     assert any(item.title == title for item in percent_result.items)
@@ -349,10 +389,11 @@ def test_postgresql_literal_wildcard_search(postgres_engine: Engine) -> None:
 def test_postgresql_six_sort_modes(postgres_engine: Engine, sort: SortOption) -> None:
     marker = uuid4().hex
     with Session(postgres_engine) as session:
+        user = create_pg_user(session)
         for title in (f"C {marker}", f"A {marker}", f"B {marker}"):
-            RecordStore(session).create(create_input(title))
+            RecordStore(session).create(create_input(title), user)
         result = RecordStore(session).list_records(
-            RecordQuery(q=marker, sort=sort, limit=10)
+            RecordQuery(q=marker, sort=sort, limit=10), user
         )
     ids = [item.id for item in result.items]
     assert len(ids) == 3
@@ -369,10 +410,11 @@ def test_postgresql_six_sort_modes(postgres_engine: Engine, sort: SortOption) ->
 def test_postgresql_pagination_beyond_end(postgres_engine: Engine) -> None:
     marker = uuid4().hex
     with Session(postgres_engine) as session:
+        user = create_pg_user(session)
         for index in range(3):
-            RecordStore(session).create(create_input(f"Page {index} {marker}"))
+            RecordStore(session).create(create_input(f"Page {index} {marker}"), user)
         result = RecordStore(session).list_records(
-            RecordQuery(q=marker, limit=2, offset=50)
+            RecordQuery(q=marker, limit=2, offset=50), user
         )
     assert result.items == []
     assert result.total == 3
@@ -388,6 +430,12 @@ def test_postgresql_health_does_not_require_database() -> None:
 def test_postgresql_persists_across_fastapi_client_restart(
     postgres_engine: Engine,
 ) -> None:
+    with Session(postgres_engine) as session:
+        user = create_pg_user(session)
+        user_id = user.id
+        session.commit()
+    token = create_access_token(user_id)
+
     def override_session() -> Iterator[Session]:
         with Session(postgres_engine) as session:
             yield session
@@ -399,15 +447,18 @@ def test_postgresql_persists_across_fastapi_client_restart(
                 "/records",
                 json={
                     "title": f"API restart {uuid4()}",
-                    "owner": "Phase Seven Test",
                     "category": "hardware",
                 },
+                headers={"Authorization": f"Bearer {token}"},
             )
             assert response.status_code == 201
             record_id = response.json()["id"]
 
         with TestClient(app) as second_client:
-            persisted = second_client.get(f"/records/{record_id}")
+            persisted = second_client.get(
+                f"/records/{record_id}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
             assert persisted.status_code == 200
             assert persisted.json()["id"] == record_id
     finally:
@@ -417,11 +468,15 @@ def test_postgresql_persists_across_fastapi_client_restart(
 def test_postgresql_persists_after_engine_reconnect(postgres_engine: Engine) -> None:
     title = f"Restart persistence {uuid4()}"
     with Session(postgres_engine) as session:
-        record = RecordStore(session).create(create_input(title))
+        user = create_pg_user(session)
+        record = RecordStore(session).create(create_input(title), user)
         record_id = record.id
+        user_id = user.id
     postgres_engine.dispose()
     with Session(postgres_engine) as session:
-        persisted = RecordStore(session).get(record_id)
+        fetched_user = session.get(User, user_id)
+        assert fetched_user is not None
+        persisted = RecordStore(session).get(record_id, fetched_user)
     assert persisted is not None
     assert persisted.title == title
 
@@ -430,10 +485,14 @@ def test_postgresql_updated_at_not_modified_on_illegal_transition(
     postgres_engine: Engine,
 ) -> None:
     with Session(postgres_engine) as session:
-        record = RecordStore(session).create(create_input(f"Timestamp {uuid4()}"))
+        user = create_pg_user(session)
+        record = RecordStore(session).create(create_input(f"Timestamp {uuid4()}"), user)
+        user_id = user.id
     with Session(postgres_engine) as session:
         with pytest.raises(IllegalTransitionError):
-            RecordStore(session).transition(record.id, Status.FULFILLED)
+            fetched_user = session.get(User, user_id)
+            assert fetched_user is not None
+            RecordStore(session).transition(record.id, Status.FULFILLED, fetched_user)
     with Session(postgres_engine) as session:
         persisted = session.get(Record, record.id)
     assert persisted is not None
@@ -444,6 +503,6 @@ def test_postgresql_updated_at_not_modified_on_illegal_transition(
 
 def test_postgresql_created_timestamp_is_utc(postgres_engine: Engine) -> None:
     with Session(postgres_engine) as session:
-        record = RecordStore(session).create(create_input(f"UTC {uuid4()}"))
+        record = create_pg_record(session, f"UTC {uuid4()}")
     created_at = datetime.fromisoformat(record.created_at.replace("Z", "+00:00"))
     assert created_at.utcoffset() == timedelta(0)

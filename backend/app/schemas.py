@@ -73,7 +73,6 @@ class RequestModel(BaseModel):
 
 class RecordCreate(RequestModel):
     title: Title
-    owner: Owner
     category: Category
     description: Description = ""
 
@@ -98,13 +97,11 @@ class RecordUpdate(RequestModel):
 
     title: Title | SkipJsonSchema[None] = None
     description: Description | SkipJsonSchema[None] = None
-    owner: Owner | SkipJsonSchema[None] = None
     category: Category | SkipJsonSchema[None] = None
 
     @field_validator(
         "title",
         "description",
-        "owner",
         "category",
         mode="before",
     )
@@ -223,3 +220,7 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: Literal["bearer"] = "bearer"
     expires_in: Literal[900] = 900
+
+
+class UserRoleUpdate(RequestModel):
+    role: Role

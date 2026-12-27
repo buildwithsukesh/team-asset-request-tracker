@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { getRecord, moveRecord, updateRecord } from "../services/recordsApi";
 import { ApiError } from "../services/apiError";
 import { makeRecord } from "../test/fixtures";
+import { withAuthRole, withRequesterAuth } from "../test/auth";
 import EditRecordPage from "./EditRecordPage";
 import RecordDetailPage from "./RecordDetailPage";
 
@@ -21,14 +22,17 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../services/recordsApi", () => mocks);
 
-function renderDetail(entry = "/records/1") {
+function renderDetail(entry = "/records/1", role: "requester" | "reviewer" | "admin" = "requester") {
     return render(
-        <MemoryRouter initialEntries={[entry]}>
-            <Routes>
-                <Route path="/records/:id" element={<RecordDetailPage />} />
-                <Route path="/records/:id/edit" element={<EditRecordPage />} />
-            </Routes>
-        </MemoryRouter>
+        withAuthRole(
+            <MemoryRouter initialEntries={[entry]}>
+                <Routes>
+                    <Route path="/records/:id" element={<RecordDetailPage />} />
+                    <Route path="/records/:id/edit" element={<EditRecordPage />} />
+                </Routes>
+            </MemoryRouter>,
+            role
+        )
     );
 }
 
@@ -56,7 +60,7 @@ describe("record detail and edit routes", () => {
 
     it("shows the record and performs a permitted workflow transition", async () => {
         const user = userEvent.setup();
-        renderDetail();
+        renderDetail("/records/1", "admin");
 
         expect(await screen.findByRole("heading", { name: "Laptop request" })).toBeInTheDocument();
         await user.click(screen.getByRole("button", { name: "Move to In review" }));
@@ -110,12 +114,14 @@ describe("record detail and edit routes", () => {
         }
 
         render(
-            <MemoryRouter initialEntries={["/records/1"]}>
-                <RouteSwitch />
-                <Routes>
-                    <Route path="/records/:id" element={<RecordDetailPage />} />
-                </Routes>
-            </MemoryRouter>
+            withRequesterAuth(
+                <MemoryRouter initialEntries={["/records/1"]}>
+                    <RouteSwitch />
+                    <Routes>
+                        <Route path="/records/:id" element={<RecordDetailPage />} />
+                    </Routes>
+                </MemoryRouter>
+            )
         );
 
         fireEvent.click(screen.getByRole("button", { name: "Open second record" }));

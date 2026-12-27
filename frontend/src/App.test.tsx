@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { createRecord, getRecord, getRecords, moveRecord, updateRecord } from "./services/recordsApi";
 import App from "./App";
 import { makeRecord } from "./test/fixtures";
+import { withRequesterAuth } from "./test/auth";
 
 type GetRecords = typeof getRecords;
 type GetRecord = typeof getRecord;
@@ -44,7 +45,7 @@ describe("application routes and accessibility", () => {
 
     it("renders an unknown route and keeps its query when returning to records", async () => {
         const user = userEvent.setup();
-        render(<MemoryRouter initialEntries={["/unmapped?status=approved"]}><App /></MemoryRouter>);
+        render(withRequesterAuth(<MemoryRouter initialEntries={["/unmapped?status=approved"]}><App /></MemoryRouter>));
 
         expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
         await user.click(screen.getByRole("link", { name: "Back to records" }));
@@ -55,11 +56,10 @@ describe("application routes and accessibility", () => {
         const user = userEvent.setup();
         mocks.createRecord.mockResolvedValue(makeRecord({ id: 2, title: "New monitor" }));
         mocks.getRecord.mockResolvedValue(makeRecord({ id: 2, title: "New monitor" }));
-        render(<MemoryRouter initialEntries={["/records?status=new"]}><App /></MemoryRouter>);
+        render(withRequesterAuth(<MemoryRouter initialEntries={["/records?status=new"]}><App /></MemoryRouter>));
 
         await user.click(await screen.findByRole("button", { name: "New record" }));
         await user.type(screen.getByRole("textbox", { name: "Title" }), "New monitor");
-        await user.type(screen.getByRole("textbox", { name: "Owner" }), "Jordan Lee");
         await user.selectOptions(screen.getByRole("combobox", { name: "Category" }), "hardware");
         await user.click(screen.getByRole("button", { name: "Create record" }));
 
@@ -70,7 +70,7 @@ describe("application routes and accessibility", () => {
 
     it("focuses main content on path changes but leaves search focused on query changes", async () => {
         const user = userEvent.setup();
-        render(<MemoryRouter initialEntries={["/records"]}><App /></MemoryRouter>);
+        render(withRequesterAuth(<MemoryRouter initialEntries={["/records"]}><App /></MemoryRouter>));
 
         await screen.findByRole("button", { name: "Laptop request" });
         const search = screen.getByRole("searchbox", { name: "Search" });
@@ -87,10 +87,12 @@ describe("application routes and accessibility", () => {
 
     it("restores filter values using browser Back and Forward history", async () => {
         render(
-            <MemoryRouter initialEntries={["/records?status=new", "/records?status=approved"]}>
-                <HistoryControls />
-                <App />
-            </MemoryRouter>
+            withRequesterAuth(
+                <MemoryRouter initialEntries={["/records?status=new", "/records?status=approved"]}>
+                    <HistoryControls />
+                    <App />
+                </MemoryRouter>
+            )
         );
 
         await screen.findByRole("button", { name: "Laptop request" });
@@ -104,10 +106,12 @@ describe("application routes and accessibility", () => {
     it("replaces search history entries while typing", async () => {
         const user = userEvent.setup();
         render(
-            <MemoryRouter initialEntries={["/records?status=new", "/records"]}>
-                <HistoryControls />
-                <App />
-            </MemoryRouter>
+            withRequesterAuth(
+                <MemoryRouter initialEntries={["/records?status=new", "/records"]}>
+                    <HistoryControls />
+                    <App />
+                </MemoryRouter>
+            )
         );
 
         await screen.findByRole("button", { name: "Laptop request" });
@@ -118,9 +122,11 @@ describe("application routes and accessibility", () => {
 
     it("keeps the primary controls reachable in keyboard tab order", async () => {
         const user = userEvent.setup();
-        render(<MemoryRouter initialEntries={["/records"]}><App /></MemoryRouter>);
+        render(withRequesterAuth(<MemoryRouter initialEntries={["/records"]}><App /></MemoryRouter>));
         await screen.findByRole("button", { name: "Laptop request" });
 
+        await user.tab();
+        expect(screen.getByRole("button", { name: "Sign out" })).toHaveFocus();
         await user.tab();
         expect(screen.getByRole("button", { name: "New record" })).toHaveFocus();
         await user.tab();

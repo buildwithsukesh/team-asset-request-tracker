@@ -10,7 +10,6 @@ import { makeRecord } from "../test/fixtures";
 async function fillValidForm(user: ReturnType<typeof userEvent.setup>) {
     await user.type(screen.getByRole("textbox", { name: "Title" }), "Replacement laptop");
     await user.type(screen.getByRole("textbox", { name: "Description" }), "For the design team");
-    await user.type(screen.getByRole("textbox", { name: "Owner" }), "Taylor Morgan");
     await user.selectOptions(screen.getByRole("combobox", { name: "Category" }), "hardware");
 }
 
@@ -20,7 +19,7 @@ describe("RecordForm", () => {
 
         expect(screen.getByRole("heading", { name: "Edit record" })).toBeInTheDocument();
         expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Laptop request");
-        expect(screen.getByRole("textbox", { name: "Owner" })).toHaveValue("Riley Chen");
+        expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("hardware");
     });
 
     it("shows required validation and focuses the first invalid field", async () => {
@@ -45,7 +44,6 @@ describe("RecordForm", () => {
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
             title: "Replacement laptop",
             description: "For the design team",
-            owner: "Taylor Morgan",
             category: "hardware"
         }));
     });

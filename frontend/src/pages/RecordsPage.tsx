@@ -7,6 +7,7 @@ import {
 } from "react-router";
 
 import Header from "../components/Header";
+import { useAuth } from "../auth/useAuth";
 import Pagination from "../components/Pagination";
 import RecordFilters from "../components/RecordFilters";
 import RecordTable from "../components/RecordTable";
@@ -60,6 +61,7 @@ function readOption<T extends string>(
 function RecordsPage() {
 
     const navigate = useNavigate();
+    const { user } = useAuth();
 
     const [searchParams, setSearchParams] =
         useSearchParams();
@@ -343,13 +345,15 @@ function RecordsPage() {
                 subtitle="Team Asset & Request Tracker"
             />
 
-            <button
-                type="button"
-                onClick={handleNewRecord}
-                disabled={isBusy || Boolean(loadError)}
-            >
-                New record
-            </button>
+            {user?.role === "requester" && (
+                <button
+                    type="button"
+                    onClick={handleNewRecord}
+                    disabled={isBusy || Boolean(loadError)}
+                >
+                    New record
+                </button>
+            )}
 
             <RecordFilters
                 search={search}

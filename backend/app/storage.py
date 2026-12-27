@@ -4,8 +4,14 @@ from sqlalchemy import func, or_, select, true
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import Session, aliased
 
+from app.authorization import (
+    ensure_can_create,
+    ensure_can_edit,
+    ensure_can_transition,
+    ensure_visible,
+)
 from app.errors import DatabaseValidationError
-from app.models import Record
+from app.models import Record, User
 from app.schemas import (
     Category,
     RecordCreate,
@@ -15,10 +21,6 @@ from app.schemas import (
     RecordUpdate,
     SortOption,
     Status,
-)
-from app.workflow import (
-    IllegalTransitionError,
-    can_transition,
 )
 
 
@@ -146,13 +148,15 @@ class RecordStore:
         statement = select(Record).where(Record.id == record_id).with_for_update()
         return self._session.scalar(statement)
 
-    def create(self, data: RecordCreate) -> RecordResponse:
+    def create(self, data: RecordCreate, user: User) -> RecordResponse:
+        ensure_can_create(user)
         now = datetime.now(UTC)
 
         record = Record(
             title=data.title,
             description=data.description,
-            owner=data.owner,
+            owner=user.username,
+            owner_user_id=user.id,
             category=data.category.value,
             status=Status.NEW.value,
             created_at=now,
@@ -162,16 +166,24 @@ class RecordStore:
         self._session.add(record)
         return self._save(record)
 
-    def get(self, record_id: int) -> RecordResponse | None:
+    def get(self, record_id: int, user: User) -> RecordResponse | None:
         record = self._session.get(Record, record_id)
 
         if record is None:
             return None
 
+        ensure_visible(user, record)
         return to_response(record)
 
-    def list_records(self, query: RecordQuery) -> RecordListResponse:
+    def list_records(
+        self,
+        query: RecordQuery,
+        user: User,
+    ) -> RecordListResponse:
         statement = select(Record)
+
+        if user.role == "requester":
+            statement = statement.where(Record.owner_user_id == user.id)
 
         if query.status is not None:
             statement = statement.where(Record.status == query.status.value)
@@ -243,11 +255,14 @@ class RecordStore:
         self,
         record_id: int,
         data: RecordUpdate,
+        user: User,
     ) -> RecordResponse | None:
         record = self._get_locked(record_id)
 
         if record is None:
             return None
+
+        ensure_can_edit(user, record)
 
         if data.title is not None:
             record.title = data.title
@@ -255,23 +270,24 @@ class RecordStore:
         if data.description is not None:
             record.description = data.description
 
-        if data.owner is not None:
-            record.owner = data.owner
-
         if data.category is not None:
             record.category = data.category.value
 
         record.updated_at = datetime.now(UTC)
         return self._save(record)
 
-    def transition(self, record_id: int, target: Status) -> RecordResponse | None:
+    def transition(
+        self,
+        record_id: int,
+        target: Status,
+        user: User,
+    ) -> RecordResponse | None:
         record = self._get_locked(record_id)
 
         if record is None:
             return None
 
-        if not can_transition(Status(record.status), target):
-            raise IllegalTransitionError()
+        ensure_can_transition(user, record, target)
 
         record.status = target.value
         record.updated_at = datetime.now(UTC)

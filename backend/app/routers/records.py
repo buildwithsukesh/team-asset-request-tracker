@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_session
+from app.dependencies import CurrentUser
 from app.errors import ErrorResponse
 from app.schemas import (
     RecordCreate,
@@ -24,6 +25,9 @@ router = APIRouter(
             "model": ErrorResponse,
             "description": "Unexpected server error",
         },
+        401: {"model": ErrorResponse, "description": "Authentication required"},
+        403: {"model": ErrorResponse, "description": "Action is forbidden"},
+        404: {"model": ErrorResponse, "description": "Record not found"},
     },
 )
 
@@ -61,8 +65,9 @@ StoreDependency = Annotated[
 def create_record(
     data: RecordCreate,
     store: StoreDependency,
+    current_user: CurrentUser,
 ) -> RecordResponse:
-    return store.create(data)
+    return store.create(data, current_user)
 
 
 # Lesson 10: List records
@@ -79,8 +84,9 @@ def create_record(
 def list_records(
     query: Annotated[RecordQuery, Query()],
     store: StoreDependency,
+    current_user: CurrentUser,
 ) -> RecordListResponse:
-    return store.list_records(query)
+    return store.list_records(query, current_user)
 
 
 # Lesson 11: Get an individual record
@@ -98,8 +104,9 @@ def list_records(
 def get_record(
     id: RecordId,
     store: StoreDependency,
+    current_user: CurrentUser,
 ) -> RecordResponse:
-    record = store.get(id)
+    record = store.get(id, current_user)
 
     if record is None:
         raise HTTPException(
@@ -127,8 +134,9 @@ def update_record(
     id: RecordId,
     data: RecordUpdate,
     store: StoreDependency,
+    current_user: CurrentUser,
 ) -> RecordResponse:
-    record = store.update(id, data)
+    record = store.update(id, data, current_user)
 
     if record is None:
         raise HTTPException(
@@ -157,9 +165,10 @@ def transition_record(
     id: RecordId,
     data: TransitionRequest,
     store: StoreDependency,
+    current_user: CurrentUser,
 ) -> RecordResponse:
     try:
-        record = store.transition(id, data.status)
+        record = store.transition(id, data.status, current_user)
 
     except IllegalTransitionError as error:
         raise HTTPException(

@@ -34,22 +34,19 @@ export type SortOption =
 export interface RecordInput {
     title: string;
     description?: string;
-    owner: string;
     category: Category;
 }
 
 export interface RecordFormData {
     title: string;
     description: string;
-    owner: string;
     category: Category | "";
 }
 
 export interface FormErrors {
     title?: string;
     description?: string;
-    owner?: string;
-    category ?: string;
+    category?: string;
 
 }
 

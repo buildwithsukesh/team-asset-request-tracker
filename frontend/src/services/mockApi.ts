@@ -36,7 +36,7 @@ function errorResponse(
 function validationErrorResponse(errors: FormErrors): Response {
     const details: ApiErrorDetail[] = [];
 
-    for (const field of ["title", "description", "owner", "category"] as const) {
+    for (const field of ["title", "description", "category"] as const) {
         const message = errors[field];
 
         if (message) {
@@ -168,9 +168,6 @@ function isRecordInput(
         typeof value.title === "string" &&
 
         (!("description" in value) || typeof value.description === "string") &&
-
-        "owner" in value &&
-        typeof value.owner === "string" &&
 
         "category" in value &&
         (
@@ -384,7 +381,7 @@ export async function mockFetch(
         if (
             !isRecordInput(body) ||
             Object.keys(body).some(key =>
-                !["title", "description", "owner", "category"]
+                !["title", "description", "category"]
                     .includes(key)
             )
         ) {
@@ -394,7 +391,6 @@ export async function mockFetch(
         const errors = validateRecordForm({
             title: body.title,
             description: body.description ?? "",
-            owner: body.owner,
             category: body.category
         });
 
@@ -410,7 +406,6 @@ export async function mockFetch(
         const newRecord = insertRecord({
             title: body.title.trim(),
             description: body.description?.trim() ?? "",
-            owner: body.owner.trim(),
             category: body.category
         });
 
@@ -567,7 +562,6 @@ export async function mockFetch(
             const allowedFields = [
                 "title",
                 "description",
-                "owner",
                 "category"
             ];
 
@@ -586,7 +580,6 @@ export async function mockFetch(
             const merged = {
                 title: record.title,
                 description: record.description,
-                owner: record.owner,
                 category: record.category,
                 ...body
             };
@@ -617,10 +610,6 @@ export async function mockFetch(
                     merged.description.trim();
             }
 
-            if ("owner" in body) {
-                changes.owner = merged.owner.trim();
-            }
-
             if ("category" in body) {
                 changes.category = merged.category;
             }
@@ -641,7 +630,8 @@ export async function mockFetch(
 }
 
 export function insertRecord(
-    data: RecordInput
+    data: RecordInput,
+    owner = "Demo User"
 ): TrackerRecord {
 
     const now = new Date().toISOString();
@@ -654,6 +644,7 @@ export function insertRecord(
 
     const newRecord: TrackerRecord = {
         ...data,
+        owner,
         description: data.description?.trim() ?? "",
         id: highestId + 1,
         status: "new",
