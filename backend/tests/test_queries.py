@@ -84,3 +84,39 @@ def test_pagination(
     assert body["limit"] == 2
     assert body["offset"] == offset
     assert [item["id"] for item in body["items"]] == expected_ids
+
+
+@pytest.mark.parametrize("sort", ["created_at", "-created_at"])
+def test_created_at_sort_modes(
+    seeded_client: TestClient,
+    sort: str,
+) -> None:
+    response = seeded_client.get("/records", params={"sort": sort})
+
+    assert response.status_code == 200
+    timestamps = [item["created_at"] for item in response.json()["items"]]
+    assert timestamps == sorted(timestamps, reverse=sort.startswith("-"))
+
+
+@pytest.mark.parametrize("literal", ["%", "_"])
+def test_search_treats_wildcards_literally(
+    client: TestClient,
+    literal: str,
+) -> None:
+    matching_title = f"Literal {literal} marker"
+    nonmatching_title = "Literal x marker"
+    for title in (matching_title, nonmatching_title):
+        response = client.post(
+            "/records",
+            json={
+                "title": title,
+                "owner": "Sukesh",
+                "category": "hardware",
+            },
+        )
+        assert response.status_code == 201
+
+    response = client.get("/records", params={"q": literal})
+
+    assert response.status_code == 200
+    assert [item["title"] for item in response.json()["items"]] == [matching_title]

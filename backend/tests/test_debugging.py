@@ -2,8 +2,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.routers import records
 from app.schemas import RecordCreate, RecordResponse
+from app.storage import RecordStore
 
 
 def test_unexpected_exception(
@@ -12,14 +12,14 @@ def test_unexpected_exception(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
 
-    def failing_create(data: RecordCreate) -> RecordResponse:
+    def failing_create(
+        self: RecordStore,
+        data: RecordCreate,
+    ) -> RecordResponse:
         raise RuntimeError("Private internal error")
 
-    store_name = "store"
-    test_store = getattr(records, store_name)
-
     monkeypatch.setattr(
-        test_store,
+        RecordStore,
         "create",
         failing_create,
     )
@@ -91,7 +91,7 @@ def test_failed_transition_preserves_record(
     assert current == created_record
 
 
-def test_failed_create_preserves_next_id(
+def test_invalid_request_does_not_allocate_id(
     client: TestClient,
 ) -> None:
     invalid = client.post(

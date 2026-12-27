@@ -1,7 +1,13 @@
 from datetime import UTC, datetime
-from threading import Lock
 
+from sqlalchemy import func, or_, select, true
+from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.orm import Session, aliased
+
+from app.errors import DatabaseValidationError
+from app.models import Record
 from app.schemas import (
+    Category,
     RecordCreate,
     RecordListResponse,
     RecordQuery,
@@ -16,134 +22,215 @@ from app.workflow import (
 )
 
 
-def utc_now() -> str:
-    return datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+def format_timestamp(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+
+    return (
+        value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+    )
+
+
+def to_response(record: Record) -> RecordResponse:
+    return RecordResponse(
+        id=record.id,
+        title=record.title,
+        description=record.description,
+        owner=record.owner,
+        category=Category(record.category),
+        status=Status(record.status),
+        created_at=format_timestamp(record.created_at),
+        updated_at=format_timestamp(record.updated_at),
+    )
+
+
+CONSTRAINT_ERRORS: dict[str, tuple[str, str]] = {
+    "ck_records_title_length": ("title", "too_short"),
+    "ck_records_owner_length": ("owner", "too_short"),
+    "ck_records_description_length": (
+        "description",
+        "too_long",
+    ),
+    "ck_records_category": (
+        "category",
+        "invalid_choice",
+    ),
+    "ck_records_status": (
+        "status",
+        "invalid_choice",
+    ),
+}
 
 
 class RecordStore:
-    # 1. Initialize in-memory storage
+    def __init__(self, session: Session) -> None:
+        self._session = session
 
-    def __init__(self) -> None:
-        self._records: dict[int, RecordResponse] = {}
-        self._next_id: int = 1
-        self._lock = Lock()
+    def _save(self, record: Record) -> RecordResponse:
+        try:
+            self._session.flush()
+            response = to_response(record)
+            self._session.commit()
+            return response
 
-    # 2. Create a record
+        except DataError as error:
+            self._session.rollback()
+            sqlstate = getattr(error.orig, "sqlstate", None)
 
-    def create(
-        self,
-        data: RecordCreate,
-    ) -> RecordResponse:
+            if isinstance(sqlstate, str) and sqlstate.startswith("22"):
+                diagnostic = getattr(error.orig, "diag", None)
+                column = getattr(diagnostic, "column_name", None)
+                if sqlstate == "22001" and column in {
+                    "title",
+                    "description",
+                    "owner",
+                }:
+                    raise DatabaseValidationError(column, "too_long") from error
 
-        with self._lock:
-            record_id = self._next_id
+                field = (
+                    column
+                    if column
+                    in {
+                        "title",
+                        "description",
+                        "owner",
+                        "category",
+                        "status",
+                    }
+                    else "body"
+                )
+                raise DatabaseValidationError(field, "invalid_value") from error
 
-            now = utc_now()
+            raise
 
-            record = RecordResponse(
-                id=record_id,
-                title=data.title,
-                description=data.description,
-                owner=data.owner,
-                category=data.category,
-                status=Status.NEW,
-                created_at=now,
-                updated_at=now,
-            )
+        except IntegrityError as error:
+            self._session.rollback()
 
-            self._records[record_id] = record
+            diagnostic = getattr(error.orig, "diag", None)
+            constraint = getattr(diagnostic, "constraint_name", None)
 
-            self._next_id += 1
+            if isinstance(constraint, str):
+                details = CONSTRAINT_ERRORS.get(constraint)
 
-            return record
+                if details is not None:
+                    field, issue = details
+                    raise DatabaseValidationError(field, issue) from error
 
-    # 3. Find a record by ID
+            sqlstate = getattr(error.orig, "sqlstate", None)
+            diagnostic = getattr(error.orig, "diag", None)
+            column = getattr(diagnostic, "column_name", None)
+            if sqlstate == "23502" and isinstance(column, str):
+                field = (
+                    column
+                    if column
+                    in {
+                        "title",
+                        "description",
+                        "owner",
+                        "category",
+                        "status",
+                        "created_at",
+                        "updated_at",
+                    }
+                    else "body"
+                )
+                raise DatabaseValidationError(field, "required") from error
 
-    def get(
-        self,
-        record_id: int,
-    ) -> RecordResponse | None:
+            raise
 
-        with self._lock:
-            return self._records.get(record_id)
+        except Exception:
+            self._session.rollback()
+            raise
 
-    # 4. List records
+    def _get_locked(self, record_id: int) -> Record | None:
+        statement = select(Record).where(Record.id == record_id).with_for_update()
+        return self._session.scalar(statement)
 
-    def list_records(
-        self,
-        query: RecordQuery,
-    ) -> RecordListResponse:
+    def create(self, data: RecordCreate) -> RecordResponse:
+        now = datetime.now(UTC)
 
-        # Capture a consistent snapshot
-        with self._lock:
-            records = list(self._records.values())
+        record = Record(
+            title=data.title,
+            description=data.description,
+            owner=data.owner,
+            category=data.category.value,
+            status=Status.NEW.value,
+            created_at=now,
+            updated_at=now,
+        )
 
-        # Filter by status
+        self._session.add(record)
+        return self._save(record)
+
+    def get(self, record_id: int) -> RecordResponse | None:
+        record = self._session.get(Record, record_id)
+
+        if record is None:
+            return None
+
+        return to_response(record)
+
+    def list_records(self, query: RecordQuery) -> RecordListResponse:
+        statement = select(Record)
 
         if query.status is not None:
-            records = [record for record in records if record.status == query.status]
-
-        # Filter by category
+            statement = statement.where(Record.status == query.status.value)
 
         if query.category is not None:
-            records = [
-                record for record in records if record.category == query.category
-            ]
-
-        # Case-insensitive search
+            statement = statement.where(Record.category == query.category.value)
 
         if query.q is not None:
-            search = query.q.casefold()
-
-            records = [
-                record
-                for record in records
-                if (
-                    search in record.title.casefold()
-                    or search in record.description.casefold()
+            statement = statement.where(
+                or_(
+                    Record.title.icontains(query.q, autoescape=True),
+                    Record.description.icontains(query.q, autoescape=True),
                 )
-            ]
+            )
 
-        # Sort the matching records
+        sort_columns = {
+            SortOption.ID_ASC: ("id", False),
+            SortOption.ID_DESC: ("id", True),
+            SortOption.CREATED_ASC: ("created_at", False),
+            SortOption.CREATED_DESC: ("created_at", True),
+            SortOption.TITLE_ASC: ("title", False),
+            SortOption.TITLE_DESC: ("title", True),
+        }
 
-        match query.sort:
-            case SortOption.ID_ASC:
-                records.sort(key=lambda record: record.id)
+        column_name, descending = sort_columns[query.sort]
 
-            case SortOption.ID_DESC:
-                records.sort(
-                    key=lambda record: record.id,
-                    reverse=True,
-                )
+        filtered = statement.subquery()
+        sort_column = filtered.c[column_name]
+        ordering = sort_column.desc() if descending else sort_column.asc()
 
-            case SortOption.CREATED_ASC:
-                records.sort(key=lambda record: record.created_at)
+        page = (
+            select(filtered)
+            .order_by(ordering, filtered.c.id.asc())
+            .limit(query.limit)
+            .offset(query.offset)
+            .subquery()
+        )
 
-            case SortOption.CREATED_DESC:
-                records.sort(
-                    key=lambda record: record.created_at,
-                    reverse=True,
-                )
+        totals = select(func.count().label("total")).select_from(filtered).subquery()
 
-            case SortOption.TITLE_ASC:
-                records.sort(key=lambda record: record.title)
+        page_record = aliased(Record, page)
+        page_column = page.c[column_name]
+        page_ordering = page_column.desc() if descending else page_column.asc()
 
-            case SortOption.TITLE_DESC:
-                records.sort(
-                    key=lambda record: record.title,
-                    reverse=True,
-                )
+        result = self._session.execute(
+            select(page_record, totals.c.total)
+            .select_from(totals)
+            .outerjoin(page, true())
+            .order_by(page_ordering, page.c.id.asc())
+        ).all()
 
-        # Total before pagination
+        items: list[RecordResponse] = []
+        total = 0
 
-        total = len(records)
+        for record, count in result:
+            total = int(count)
 
-        # Apply pagination
-
-        start = query.offset
-        end = start + query.limit
-
-        items = records[start:end]
+            if record is not None:
+                items.append(to_response(record))
 
         return RecordListResponse(
             items=items,
@@ -152,81 +239,40 @@ class RecordStore:
             offset=query.offset,
         )
 
-    # 5. Update a record
-
     def update(
         self,
         record_id: int,
         data: RecordUpdate,
     ) -> RecordResponse | None:
+        record = self._get_locked(record_id)
 
-        with self._lock:
-            record = self._records.get(record_id)
+        if record is None:
+            return None
 
-            if record is None:
-                return None
+        if data.title is not None:
+            record.title = data.title
 
-            supplied_fields = data.model_fields_set
-            updated_record = RecordResponse(
-                id=record.id,
-                title=(
-                    data.title
-                    if "title" in supplied_fields and data.title is not None
-                    else record.title
-                ),
-                description=(
-                    data.description
-                    if "description" in supplied_fields and data.description is not None
-                    else record.description
-                ),
-                owner=(
-                    data.owner
-                    if "owner" in supplied_fields and data.owner is not None
-                    else record.owner
-                ),
-                category=(
-                    data.category
-                    if "category" in supplied_fields and data.category is not None
-                    else record.category
-                ),
-                status=record.status,
-                created_at=record.created_at,
-                updated_at=utc_now(),
-            )
+        if data.description is not None:
+            record.description = data.description
 
-            self._records[record_id] = updated_record
+        if data.owner is not None:
+            record.owner = data.owner
 
-            return updated_record
+        if data.category is not None:
+            record.category = data.category.value
 
-    # 6. Apply a status transition
+        record.updated_at = datetime.now(UTC)
+        return self._save(record)
 
-    def transition(
-        self,
-        record_id: int,
-        target: Status,
-    ) -> RecordResponse | None:
+    def transition(self, record_id: int, target: Status) -> RecordResponse | None:
+        record = self._get_locked(record_id)
 
-        with self._lock:
-            record = self._records.get(record_id)
+        if record is None:
+            return None
 
-            if record is None:
-                return None
+        if not can_transition(Status(record.status), target):
+            raise IllegalTransitionError()
 
-            if not can_transition(record.status, target):
-                raise IllegalTransitionError()
-
-            updated_record = record.model_copy(
-                update={
-                    "status": target,
-                    "updated_at": utc_now(),
-                },
-            )
-
-            self._records[record_id] = updated_record
-
-            return updated_record
-
-
-# One shared store for the running application
-
-store = RecordStore()
+        record.status = target.value
+        record.updated_at = datetime.now(UTC)
+        return self._save(record)

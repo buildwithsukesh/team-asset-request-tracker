@@ -8,3 +8,6 @@ line-length = 88
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+markers = ["postgresql: tests requiring the dedicated local tracker_test database"]

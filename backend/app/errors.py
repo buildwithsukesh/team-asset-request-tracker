@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,29 @@ class ErrorBody(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: ErrorBody
+
+
+class DatabaseValidationError(Exception):
+    def __init__(self, field: str, issue: str) -> None:
+        super().__init__("Database validation failed.")
+        self.field = field
+        self.issue = issue
+
+
+class APIError(Exception):
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        headers: Mapping[str, str] | None = None,
+    ) -> None:
+        super().__init__(message)
+
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.headers = headers
 
 
 # 2. Reusable error response builder
@@ -198,10 +222,16 @@ async def unexpected_exception_handler(
     request: Request,
     exc: Exception,
 ) -> JSONResponse:
-    logger.error(
-        "Unexpected server error",
-        exc_info=exc,
-    )
+    if isinstance(exc, SQLAlchemyError):
+        logger.error(
+            "Unexpected server error (database exception type: %s)",
+            type(exc).__name__,
+        )
+    else:
+        logger.error(
+            "Unexpected server error",
+            exc_info=exc,
+        )
 
     return error_response(
         status_code=500,
@@ -210,10 +240,53 @@ async def unexpected_exception_handler(
     )
 
 
+async def database_validation_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    if not isinstance(exc, DatabaseValidationError):
+        return await unexpected_exception_handler(request, exc)
+
+    return error_response(
+        status_code=422,
+        code="validation_error",
+        message="Request validation failed.",
+        details=[
+            ErrorDetail(
+                field=exc.field,
+                issue=exc.issue,
+            )
+        ],
+    )
+
+
+async def api_exception_handler(
+    request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    if not isinstance(exc, APIError):
+        return await unexpected_exception_handler(
+            request,
+            exc,
+        )
+
+    return error_response(
+        status_code=exc.status_code,
+        code=exc.code,
+        message=exc.message,
+        headers=exc.headers,
+    )
+
+
 # 7. Register the handlers
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(
+        APIError,
+        api_exception_handler,
+    )
+
     app.add_exception_handler(
         RequestValidationError,
         validation_exception_handler,
@@ -227,4 +300,9 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(
         Exception,
         unexpected_exception_handler,
+    )
+
+    app.add_exception_handler(
+        DatabaseValidationError,
+        database_validation_handler,
     )

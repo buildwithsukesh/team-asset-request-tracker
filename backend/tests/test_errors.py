@@ -1,6 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.main import app
+from app.schemas import RecordCreate, RecordResponse
+from app.storage import RecordStore
 
 
 def assert_error(
@@ -54,3 +59,33 @@ def test_invalid_json(client: TestClient) -> None:
     )
 
     assert_error(response, 400, "invalid_json")
+
+
+def test_database_error_is_sanitized(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def failing_create(
+        self: RecordStore,
+        data: RecordCreate,
+    ) -> RecordResponse:
+        raise SQLAlchemyError("private SQL and parameter details")
+
+    monkeypatch.setattr(RecordStore, "create", failing_create)
+
+    with TestClient(app, raise_server_exceptions=False) as error_client:
+        response = error_client.post(
+            "/records",
+            json={
+                "title": "Laptop Request",
+                "owner": "Sukesh",
+                "category": "hardware",
+            },
+        )
+
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    assert "private SQL and parameter details" not in response.text
+    assert "SQLAlchemyError" in caplog.text
+    assert "private SQL and parameter details" not in caplog.text
